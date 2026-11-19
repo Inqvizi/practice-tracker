@@ -1,27 +1,29 @@
-import 'package:firebase_analytics/firebase_analytics.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../core/constants/app_routes.dart';
-import '../../core/errors/auth_failure.dart';
-import '../../core/services/avatar_service.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_palette.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/theme/theme_cubit.dart';
 import '../../core/validators/validators.dart';
 import '../../core/widgets/app_scaffold.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/section_label.dart';
 import '../../core/widgets/user_avatar.dart';
-import '../../core/data/mock_data.dart';
-import '../auth/data/auth_scope.dart';
+import '../auth/bloc/auth_bloc.dart';
+import '../auth/bloc/auth_event.dart';
+import '../entries/bloc/entries_bloc.dart';
+import '../entries/bloc/entries_event.dart';
+import '../entries/bloc/entries_state.dart';
+import 'bloc/profile_bloc.dart';
+import 'bloc/profile_event.dart';
+import 'bloc/profile_state.dart';
 
-/// Screen FR-3 / FR-6: Student profile overview and security settings.
-/// Supports choosing an avatar file from computer (PNG/JPG), preset Dicebear avatars,
-/// read-only institutional email, personal details modification,
-/// password change with reauthentication, and Sentry diagnostics.
+/// Screen FR-3 / FR-6: Student profile overview, local preferences, and security settings.
+/// Driven by [ProfileBloc], [ThemeCubit], and [EntriesBloc] with persistence via [SharedPreferences].
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -42,56 +44,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final TextEditingController _newPasswordController;
   late final TextEditingController _confirmPasswordController;
 
-  User? _currentUser;
-  Uint8List? _localImageBytes;
-  bool _isSavingPersonal = false;
-  bool _isChangingPassword = false;
-
-  bool _initialized = false;
+  String? _syncedUserKey;
+  String? _syncedAcademicGroup;
+  int _lastPasswordChangedCount = 0;
 
   @override
   void initState() {
     super.initState();
     _firstNameController = TextEditingController();
     _lastNameController = TextEditingController();
-    _groupSpecialtyController = TextEditingController(
-      text: MockData.defaultAcademicGroup, // STUB (Lab 4): academic group is not stored in Firebase Auth
-    );
+    _groupSpecialtyController = TextEditingController();
     _emailController = TextEditingController();
 
     _currentPasswordController = TextEditingController();
     _newPasswordController = TextEditingController();
     _confirmPasswordController = TextEditingController();
+
+    final bloc = context.read<ProfileBloc>();
+    _syncControllers(bloc.state);
+    bloc.add(const ProfileLoadRequested());
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_initialized) {
-      _initialized = true;
-      _currentUser = AuthScope.of(context).currentUser;
-
-      final names = (_currentUser?.displayName ?? '').split(' ');
-      final firstName = names.isNotEmpty ? names.first : '';
-      final lastName = names.length > 1 ? names.sublist(1).join(' ') : '';
-
-      _firstNameController.text = firstName;
-      _lastNameController.text = lastName;
-      _emailController.text = _currentUser?.email ?? '';
-
-      _loadLocalAvatar();
+  void _syncControllers(ProfileState state) {
+    final user = state.user;
+    final nextUserKey = '${user?.uid}|${user?.displayName}|${user?.email}';
+    if (_syncedUserKey != nextUserKey && user != null) {
+      _syncedUserKey = nextUserKey;
+      _firstNameController.text = user.firstName;
+      _lastNameController.text = user.lastName;
+      _emailController.text = user.email;
     }
-  }
 
-  Future<void> _loadLocalAvatar() async {
-    final uid = _currentUser?.uid;
-    if (uid != null) {
-      final bytes = await AvatarService.getLocalAvatar(uid);
-      if (mounted && bytes != null) {
-        setState(() {
-          _localImageBytes = bytes;
-        });
-      }
+    if (_syncedAcademicGroup != state.academicGroup) {
+      _syncedAcademicGroup = state.academicGroup;
+      _groupSpecialtyController.text = state.academicGroup;
+    }
+
+    if (state.passwordChangedCount > _lastPasswordChangedCount) {
+      _lastPasswordChangedCount = state.passwordChangedCount;
+      _currentPasswordController.clear();
+      _newPasswordController.clear();
+      _confirmPasswordController.clear();
     }
   }
 
@@ -107,59 +100,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
-  void _refreshUser() {
-    setState(() {
-      _currentUser = AuthScope.of(context).currentUser;
-      if (_currentUser != null) {
-        _emailController.text = _currentUser!.email ?? '';
-      }
-    });
-  }
-
-  Future<void> _updateAvatar(String selectedUrl) async {
-    try {
-      final authRepo = AuthScope.of(context);
-      await authRepo.updatePhotoUrl(selectedUrl);
-      final uid = _currentUser?.uid;
-      if (uid != null) {
-        await AvatarService.clearLocalAvatar(uid);
-      }
-      setState(() {
-        _localImageBytes = null;
-      });
-      await FirebaseAnalytics.instance.logEvent(name: 'profile_photo_changed');
-
-      if (!mounted) return;
-      _refreshUser();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profile photo updated successfully.'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } on AuthFailure catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to update profile photo.'),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
-  }
-
-  Future<void> _pickImageFromComputer(BuildContext dialogContext) async {
+  Future<void> _pickImageFromComputer(
+    BuildContext context,
+    BuildContext dialogContext,
+  ) async {
     try {
       final picker = ImagePicker();
       final XFile? picked = await picker.pickImage(
@@ -171,36 +115,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       if (picked != null) {
         final bytes = await picked.readAsBytes();
-        final uid = _currentUser?.uid;
-        if (uid != null) {
-          await AvatarService.saveLocalAvatar(uid, bytes);
+        if (context.mounted) {
+          context.read<ProfileBloc>().add(ProfileLocalPhotoUploaded(bytes));
         }
-        setState(() {
-          _localImageBytes = bytes;
-        });
-
-        await FirebaseAnalytics.instance.logEvent(name: 'profile_photo_changed');
-
         if (dialogContext.mounted) {
           Navigator.of(dialogContext).pop();
         }
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Profile photo uploaded successfully!'),
-              backgroundColor: AppColors.success,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
       }
     } catch (e) {
-      if (mounted) {
+      if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to upload photo: $e'),
-            backgroundColor: AppColors.danger,
+            backgroundColor: context.palette.danger,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -208,12 +135,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _showAvatarPicker(BuildContext context) async {
+  Future<void> _showAvatarPicker(
+    BuildContext context,
+    ProfileState profileState,
+  ) async {
     final customUrlController = TextEditingController();
     final pickerFormKey = GlobalKey<FormState>();
-    String? selectedUrl = _currentUser?.photoURL;
+    String? selectedUrl = profileState.user?.photoUrl;
 
-    final presets = const [
+    const presets = [
       'https://api.dicebear.com/7.x/bottts/png?seed=Felix',
       'https://api.dicebear.com/7.x/bottts/png?seed=Aneka',
       'https://api.dicebear.com/7.x/bottts/png?seed=Zack',
@@ -225,17 +155,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
+        final palette = dialogContext.palette;
+
         return StatefulBuilder(
           builder: (builderContext, setDialogState) {
             return AlertDialog(
-              backgroundColor: AppColors.surface,
+              backgroundColor: palette.surface,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
               ),
-              title: const Text(
+              title: Text(
                 'Change profile photo',
                 style: TextStyle(
-                  color: AppColors.textPrimary,
+                  color: palette.textPrimary,
                   fontWeight: FontWeight.w700,
                   fontSize: 18,
                 ),
@@ -249,28 +181,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Option 1: File from computer
-                        const Text(
+                        Text(
                           '1. Upload an image file from your computer:',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
+                            color: palette.textPrimary,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         SizedBox(
                           width: double.infinity,
                           child: OutlinedButton.icon(
-                            onPressed: () => _pickImageFromComputer(dialogContext),
-                            icon: const Icon(Icons.upload_file_rounded, size: 20),
-                            label: const Text('Choose file from computer (PNG / JPG)'),
+                            onPressed: () =>
+                                _pickImageFromComputer(context, dialogContext),
+                            icon:
+                                const Icon(Icons.upload_file_rounded, size: 20),
+                            label: const Text(
+                              'Choose file from computer (PNG / JPG)',
+                            ),
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 14),
-                              side: const BorderSide(color: AppColors.primary, width: 1.5),
-                              foregroundColor: AppColors.primary,
+                              side:
+                                  BorderSide(color: palette.primary, width: 1.5),
+                              foregroundColor: palette.primary,
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                                borderRadius:
+                                    BorderRadius.circular(AppSpacing.radiusMd),
                               ),
                             ),
                           ),
@@ -280,13 +217,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const Divider(),
                         const SizedBox(height: AppSpacing.md),
 
-                        // Option 2: Presets
-                        const Text(
+                        Text(
                           '2. Or choose one of the preset avatars:',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
+                            color: palette.textPrimary,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.md),
@@ -309,14 +245,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   shape: BoxShape.circle,
                                   border: Border.all(
                                     color: isSelected
-                                        ? AppColors.primary
+                                        ? palette.primary
                                         : Colors.transparent,
                                     width: 3,
                                   ),
                                 ),
                                 child: CircleAvatar(
                                   radius: 28,
-                                  backgroundColor: AppColors.background,
+                                  backgroundColor: palette.background,
                                   backgroundImage: NetworkImage(url),
                                 ),
                               ),
@@ -328,13 +264,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const Divider(),
                         const SizedBox(height: AppSpacing.md),
 
-                        // Option 3: Custom URL
-                        const Text(
+                        Text(
                           '3. Or enter a direct HTTPS image URL:',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
+                            color: palette.textPrimary,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.xs + 2),
@@ -372,9 +307,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           Container(
                             padding: const EdgeInsets.all(AppSpacing.sm),
                             decoration: BoxDecoration(
-                              color: AppColors.background,
-                              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                              border: Border.all(color: AppColors.border),
+                              color: palette.background,
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusMd),
+                              border: Border.all(color: palette.border),
                             ),
                             child: Row(
                               children: [
@@ -384,17 +320,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     width: 44,
                                     height: 44,
                                     fit: BoxFit.cover,
-                                    errorBuilder: (context, error, stackTrace) => Container(
+                                    errorBuilder:
+                                        (context, error, stackTrace) =>
+                                            Container(
                                       width: 44,
                                       height: 44,
-                                      color: AppColors.danger.withValues(alpha: 0.12),
-                                      child: const Icon(
+                                      color: palette.danger
+                                          .withValues(alpha: 0.12),
+                                      child: Icon(
                                         Icons.broken_image_rounded,
-                                        color: AppColors.danger,
+                                        color: palette.danger,
                                         size: 22,
                                       ),
                                     ),
-                                    loadingBuilder: (context, child, loadingProgress) {
+                                    loadingBuilder:
+                                        (context, child, loadingProgress) {
                                       if (loadingProgress == null) return child;
                                       return const SizedBox(
                                         width: 44,
@@ -403,7 +343,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                           child: SizedBox(
                                             width: 16,
                                             height: 16,
-                                            child: CircularProgressIndicator(strokeWidth: 2),
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
                                           ),
                                         ),
                                       );
@@ -411,13 +353,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: AppSpacing.md),
-                                const Expanded(
+                                Expanded(
                                   child: Text(
                                     'URL Image Preview (validating HTTPS)',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w500,
-                                      color: AppColors.textSecondary,
+                                      color: palette.textSecondary,
                                     ),
                                   ),
                                 ),
@@ -433,9 +375,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text(
+                  child: Text(
                     'Cancel',
-                    style: TextStyle(color: AppColors.textSecondary),
+                    style: TextStyle(color: palette.textSecondary),
                   ),
                 ),
                 ElevatedButton(
@@ -447,10 +389,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       selectedUrl = customUrlController.text.trim();
                     }
                     if (selectedUrl == null || selectedUrl!.isEmpty) {
-                      ScaffoldMessenger.of(this.context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Please select an avatar, upload a file, or enter a URL.'),
-                          backgroundColor: AppColors.danger,
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: const Text(
+                            'Please select an avatar, upload a file, or enter a URL.',
+                          ),
+                          backgroundColor: palette.danger,
                         ),
                       );
                       return;
@@ -458,11 +402,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                     final urlToSave = selectedUrl!;
                     Navigator.of(dialogContext).pop();
-                    _updateAvatar(urlToSave);
+                    context
+                        .read<ProfileBloc>()
+                        .add(ProfilePhotoUrlUpdated(urlToSave));
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.primary,
+                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
                   ),
                   child: const Text('Save preset / URL'),
                 ),
@@ -474,183 +420,142 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Future<void> _onSavePersonalDetails() async {
+  void _onSavePersonalDetails() {
     if (!(_personalFormKey.currentState?.validate() ?? false)) return;
-
-    setState(() => _isSavingPersonal = true);
-
-    try {
-      final authRepo = AuthScope.of(context);
-      await authRepo.updateDisplayName(
-        firstName: _firstNameController.text.trim(),
-        lastName: _lastNameController.text.trim(),
-      );
-
-      await FirebaseAnalytics.instance.logEvent(name: 'profile_updated');
-
-      _refreshUser();
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profile details updated successfully.'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } on AuthFailure catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to save changes.'),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _isSavingPersonal = false);
-      }
-    }
+    context.read<ProfileBloc>().add(
+          ProfileDetailsUpdated(
+            firstName: _firstNameController.text.trim(),
+            lastName: _lastNameController.text.trim(),
+            academicGroup: _groupSpecialtyController.text.trim(),
+          ),
+        );
   }
 
-  Future<void> _onChangePassword() async {
+  void _onChangePassword() {
     if (!(_passwordFormKey.currentState?.validate() ?? false)) return;
-
-    setState(() => _isChangingPassword = true);
-
-    try {
-      final authRepo = AuthScope.of(context);
-      await authRepo.changePassword(
-        currentPassword: _currentPasswordController.text,
-        newPassword: _newPasswordController.text,
-      );
-
-      await FirebaseAnalytics.instance.logEvent(name: 'password_changed');
-
-      _currentPasswordController.clear();
-      _newPasswordController.clear();
-      _confirmPasswordController.clear();
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Password changed successfully.'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } on AuthFailure catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to change password. Please try again later.'),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _isChangingPassword = false);
-      }
-    }
+    context.read<ProfileBloc>().add(
+          ProfilePasswordChanged(
+            currentPassword: _currentPasswordController.text,
+            newPassword: _newPasswordController.text,
+          ),
+        );
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return AppScaffold(
       currentRoute: AppRoutes.profile,
       breadcrumb: 'Workspace > Profile',
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isDesktop = constraints.maxWidth >= AppSpacing.desktopBreakpoint;
+      body: BlocConsumer<ProfileBloc, ProfileState>(
+        listener: (context, state) {
+          _syncControllers(state);
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.xl),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1200),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Page Header
-                    const SectionLabel('Account', color: AppColors.textSecondary),
-                    const SizedBox(height: AppSpacing.xs + 2),
-                    const Text(
-                      'Profile & settings',
-                      style: TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Manage your student personal information, profile photo, and password security.',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 14,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xl),
+          if (state.user != null) {
+            context.read<AuthBloc>().add(AuthUserRefreshed(state.user));
+          }
 
-                    // Two-Column Layout
-                    if (isDesktop)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 4, child: _buildOverviewCard()),
-                          const SizedBox(width: AppSpacing.xl),
-                          Expanded(flex: 6, child: _buildSecurityCard()),
-                        ],
-                      )
-                    else
-                      Column(
-                        children: [
-                          _buildOverviewCard(),
-                          const SizedBox(height: AppSpacing.xl),
-                          _buildSecurityCard(),
-                        ],
-                      ),
-                  ],
-                ),
+          final message = state.successMessage ?? state.errorMessage;
+          if (message != null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(message),
+                backgroundColor: state.errorMessage != null
+                    ? palette.danger
+                    : palette.success,
+                behavior: SnackBarBehavior.floating,
               ),
-            ),
+            );
+            context.read<ProfileBloc>().add(const ProfileMessageCleared());
+          }
+        },
+        builder: (context, state) {
+          _syncControllers(state);
+
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final isDesktop =
+                  constraints.maxWidth >= AppSpacing.desktopBreakpoint;
+
+              return SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.xl),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1200),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SectionLabel('Account', color: palette.textSecondary),
+                        const SizedBox(height: AppSpacing.xs + 2),
+                        Text(
+                          'Profile & settings',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 28,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Manage your student personal details, local preferences, and password security.',
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.xl),
+
+                        if (isDesktop)
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 4,
+                                child: _buildOverviewCard(context, state),
+                              ),
+                              const SizedBox(width: AppSpacing.xl),
+                              Expanded(
+                                flex: 6,
+                                child: _buildSecurityAndSettingsCard(
+                                  context,
+                                  state,
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          Column(
+                            children: [
+                              _buildOverviewCard(context, state),
+                              const SizedBox(height: AppSpacing.xl),
+                              _buildSecurityAndSettingsCard(context, state),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
           );
         },
       ),
     );
   }
 
-  Widget _buildOverviewCard() {
-    final displayName = _currentUser?.displayName ??
-        '${_firstNameController.text} ${_lastNameController.text}'.trim();
+  Widget _buildOverviewCard(BuildContext context, ProfileState state) {
+    final palette = context.palette;
+    final displayName = state.user?.effectiveDisplayName ??
+        ('${_firstNameController.text} ${_lastNameController.text}'.trim());
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xl),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: palette.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -659,20 +564,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
             alignment: Alignment.centerLeft,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: const [
+              children: [
                 Text(
                   'Profile overview',
                   style: TextStyle(
-                    color: AppColors.textPrimary,
+                    color: palette.textPrimary,
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                SizedBox(height: 2),
+                const SizedBox(height: 2),
                 Text(
                   'Your student profile & public avatar',
                   style: TextStyle(
-                    color: AppColors.textSecondary,
+                    color: palette.textSecondary,
                     fontSize: 13,
                   ),
                 ),
@@ -681,13 +586,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: AppSpacing.xl),
 
-          // Entire Avatar with Hover and Click Action
           Tooltip(
             message: 'Click to change profile photo',
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
-                onTap: () => _showAvatarPicker(context),
+                onTap: () => _showAvatarPicker(context, state),
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -696,13 +600,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       height: 96,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.primary, width: 2),
+                        border: Border.all(color: palette.primary, width: 2),
                       ),
                       child: ClipOval(
                         child: UserAvatar(
-                          user: _currentUser,
+                          user: state.user,
                           radius: 48,
-                          localImageBytes: _localImageBytes,
+                          localImageBytes: state.localImageBytes,
                         ),
                       ),
                     ),
@@ -710,14 +614,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       bottom: 0,
                       right: 0,
                       child: Material(
-                        color: AppColors.primary,
+                        color: palette.primary,
                         shape: const CircleBorder(),
                         elevation: 3,
-                        child: const Padding(
-                          padding: EdgeInsets.all(8.0),
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
                           child: Icon(
                             Icons.camera_alt_rounded,
-                            color: AppColors.textLight,
+                            color: Theme.of(context).colorScheme.onPrimary,
                             size: 16,
                           ),
                         ),
@@ -730,23 +634,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: AppSpacing.xs),
 
-          // Direct Change Photo button
           TextButton.icon(
-            onPressed: () => _showAvatarPicker(context),
+            onPressed: () => _showAvatarPicker(context, state),
             icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
             label: const Text('Change photo'),
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.primary,
-              textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              foregroundColor: palette.primary,
+              textStyle: const TextStyle(
+                fontFamily: 'Roboto',
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
 
-          // Full Name & Program Chip
           Text(
             displayName.isEmpty ? 'Student' : displayName,
-            style: const TextStyle(
-              color: AppColors.textPrimary,
+            style: TextStyle(
+              color: palette.textPrimary,
               fontSize: 18,
               fontWeight: FontWeight.w700,
             ),
@@ -758,13 +664,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
               vertical: 4,
             ),
             decoration: BoxDecoration(
-              color: AppColors.chipBackground,
+              color: palette.chipBackground,
               borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
             ),
             child: Text(
-              _groupSpecialtyController.text,
-              style: const TextStyle(
-                color: AppColors.primary,
+              state.academicGroup,
+              style: TextStyle(
+                color: palette.chipText,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -774,21 +680,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const Divider(height: 1),
           const SizedBox(height: AppSpacing.lg),
 
-          // Institutional Email (Read-Only)
           AppTextField(
             label: 'Institutional Email',
             hint: _emailController.text,
             controller: _emailController,
             readOnly: true,
-            prefixIcon: const Icon(
+            prefixIcon: Icon(
               Icons.mail_outline_rounded,
               size: 19,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
-            suffixIcon: const Icon(
+            suffixIcon: Icon(
               Icons.lock_outline_rounded,
               size: 18,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
             helperText:
                 'Email cannot be changed here. It is institutional and managed by the university.',
@@ -798,30 +703,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildSecurityCard() {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
+  Widget _buildSecurityAndSettingsCard(
+    BuildContext context,
+    ProfileState state,
+  ) {
+    final palette = context.palette;
+
+    return Material(
+      color: palette.surface,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        border: Border.all(color: AppColors.border),
+        side: BorderSide(color: palette.border),
       ),
-      child: Column(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Account & security',
             style: TextStyle(
-              color: AppColors.textPrimary,
+              color: palette.textPrimary,
               fontSize: 18,
               fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 2),
-          const Text(
-            'Update your personal information and password',
+          Text(
+            'Update your personal details, local app settings, and password',
             style: TextStyle(
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
               fontSize: 13,
             ),
           ),
@@ -842,7 +753,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         label: 'First name',
                         hint: 'e.g. John',
                         controller: _firstNameController,
-                        enabled: !_isSavingPersonal,
+                        enabled: !state.isSavingPersonal,
                         validator: (val) => Validators.requiredField(
                           val,
                           fieldName: 'First name',
@@ -855,7 +766,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         label: 'Last name',
                         hint: 'e.g. Doe',
                         controller: _lastNameController,
-                        enabled: !_isSavingPersonal,
+                        enabled: !state.isSavingPersonal,
                         validator: (val) => Validators.requiredField(
                           val,
                           fieldName: 'Last name',
@@ -866,10 +777,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 AppTextField(
-                  label: 'Group / Specialty',
+                  label: 'Group / Specialty (stored locally)',
                   hint: 'e.g. PZ-32 · Software Engineering',
                   controller: _groupSpecialtyController,
-                  enabled: !_isSavingPersonal,
+                  enabled: !state.isSavingPersonal,
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 Align(
@@ -877,9 +788,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: PrimaryButton(
                     text: 'Save personal details',
                     isFullWidth: false,
-                    isLoading: _isSavingPersonal,
+                    isLoading: state.isSavingPersonal,
                     icon: const Icon(Icons.check_rounded, size: 18),
-                    onPressed: _isSavingPersonal ? null : _onSavePersonalDetails,
+                    onPressed:
+                        state.isSavingPersonal ? null : _onSavePersonalDetails,
                   ),
                 ),
               ],
@@ -890,7 +802,115 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const Divider(height: 1),
           const SizedBox(height: AppSpacing.xl),
 
-          // Section 2: Change Password
+          // Section 2: Appearance & Local Preferences
+          const SectionLabel('Appearance & Local Preferences'),
+          const SizedBox(height: AppSpacing.sm),
+          BlocBuilder<ThemeCubit, ThemeMode>(
+            builder: (context, themeMode) {
+              return SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'Dark Mode',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  'Saved locally via SharedPreferences across restarts',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                value: themeMode == ThemeMode.dark,
+                onChanged: (enabled) => context
+                    .read<ThemeCubit>()
+                    .setTheme(enabled ? ThemeMode.dark : ThemeMode.light),
+              );
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Practice Reminders',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              'Daily log reminder preference stored locally per user',
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 12,
+              ),
+            ),
+            value: state.notificationsEnabled,
+            onChanged: (enabled) => context
+                .read<ProfileBloc>()
+                .add(ProfileNotificationsToggled(enabled)),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          BlocBuilder<EntriesBloc, EntriesState>(
+            builder: (context, entriesState) {
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Default Entries Layout',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          'Preferred view for Practice Entries screen',
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SegmentedButton<EntriesViewMode>(
+                    segments: const [
+                      ButtonSegment(
+                        value: EntriesViewMode.list,
+                        label: Text('List'),
+                        icon: Icon(Icons.view_list_rounded, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: EntriesViewMode.grid,
+                        label: Text('Grid'),
+                        icon: Icon(Icons.grid_view_rounded, size: 16),
+                      ),
+                    ],
+                    selected: {entriesState.viewMode},
+                    onSelectionChanged: (selection) {
+                      context
+                          .read<EntriesBloc>()
+                          .add(EntriesViewModeChanged(selection.first));
+                    },
+                  ),
+                ],
+              );
+            },
+          ),
+
+          const SizedBox(height: AppSpacing.xl),
+          const Divider(height: 1),
+          const SizedBox(height: AppSpacing.xl),
+
+          // Section 3: Change Password
           Form(
             key: _passwordFormKey,
             child: Column(
@@ -903,7 +923,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   hint: '••••••••',
                   controller: _currentPasswordController,
                   isPassword: true,
-                  enabled: !_isChangingPassword,
+                  enabled: !state.isChangingPassword,
                   validator: (val) {
                     if (val == null || val.isEmpty) {
                       return 'Please enter your current password.';
@@ -920,7 +940,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         hint: 'At least 8 characters',
                         controller: _newPasswordController,
                         isPassword: true,
-                        enabled: !_isChangingPassword,
+                        enabled: !state.isChangingPassword,
                         validator: Validators.password,
                       ),
                     ),
@@ -931,7 +951,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         hint: 'Repeat password',
                         controller: _confirmPasswordController,
                         isPassword: true,
-                        enabled: !_isChangingPassword,
+                        enabled: !state.isChangingPassword,
                         validator: (val) => Validators.confirmPassword(
                           val,
                           _newPasswordController.text,
@@ -946,27 +966,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: PrimaryButton(
                     text: 'Update password',
                     isFullWidth: false,
-                    isLoading: _isChangingPassword,
+                    isLoading: state.isChangingPassword,
                     icon: const Icon(Icons.lock_reset_rounded, size: 18),
-                    onPressed: _isChangingPassword ? null : _onChangePassword,
+                    onPressed:
+                        state.isChangingPassword ? null : _onChangePassword,
                   ),
                 ),
               ],
             ),
           ),
 
-          // Section 3: Sentry Diagnostics (Visible in Debug Mode)
+          // Section 4: Sentry Diagnostics (Visible in Debug Mode)
           if (kDebugMode) ...[
             const SizedBox(height: AppSpacing.xl),
             const Divider(height: 1),
             const SizedBox(height: AppSpacing.lg),
-            const SectionLabel('Diagnostics & Sentry', color: AppColors.danger),
+            SectionLabel('Diagnostics & Sentry', color: palette.danger),
             const SizedBox(height: AppSpacing.sm),
-            const Text(
+            Text(
               'Test real-time error tracking and telemetry integration with Sentry on Flutter Web.',
               style: TextStyle(
                 fontSize: 13,
-                color: AppColors.textSecondary,
+                color: palette.textSecondary,
               ),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -977,39 +998,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Exception('Test error for Lab 4 (Sentry Web Integration)'),
                     stackTrace: StackTrace.current,
                   );
-                  if (!mounted) return;
+                  if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Test error sent to Sentry successfully!'),
-                      backgroundColor: AppColors.primary,
+                    SnackBar(
+                      content: const Text(
+                        'Test error sent to Sentry successfully!',
+                      ),
+                      backgroundColor: palette.primary,
                       behavior: SnackBarBehavior.floating,
                     ),
                   );
                 } catch (e) {
-                  if (!mounted) return;
+                  if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text('Failed to send error to Sentry: $e'),
-                      backgroundColor: AppColors.danger,
+                      backgroundColor: palette.danger,
                       behavior: SnackBarBehavior.floating,
                     ),
                   );
                 }
               },
-              icon: const Icon(
+              icon: Icon(
                 Icons.bug_report_rounded,
-                color: AppColors.danger,
+                color: palette.danger,
                 size: 18,
               ),
-              label: const Text(
+              label: Text(
                 'Send test error (Sentry)',
                 style: TextStyle(
-                  color: AppColors.danger,
+                  color: palette.danger,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.danger),
+                side: BorderSide(color: palette.danger),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 12,
@@ -1019,6 +1042,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ],
       ),
+    ),
     );
   }
 }

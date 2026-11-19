@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_palette.dart';
 import '../theme/app_spacing.dart';
 
 /// Secondary outlined button for secondary actions.
@@ -23,7 +23,8 @@ class SecondaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveTextColor = textColor ?? AppColors.textPrimary;
+    final palette = context.palette;
+    final effectiveTextColor = textColor ?? palette.textPrimary;
 
     final buttonChild = Row(
       mainAxisSize: isFullWidth ? MainAxisSize.max : MainAxisSize.min,
@@ -49,9 +50,9 @@ class SecondaryButton extends StatelessWidget {
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
         foregroundColor: effectiveTextColor,
-        backgroundColor: AppColors.surface,
+        backgroundColor: palette.surface,
         minimumSize: Size(isFullWidth ? double.infinity : 0, height),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: palette.border),
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,
           vertical: 12,

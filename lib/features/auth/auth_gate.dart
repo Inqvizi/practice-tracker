@@ -1,34 +1,34 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import '../../core/theme/app_colors.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../core/theme/app_palette.dart';
 import '../dashboard/dashboard_screen.dart';
-import 'data/auth_scope.dart';
+import 'bloc/auth_bloc.dart';
+import 'bloc/auth_state.dart';
 import 'login_screen.dart';
 
-/// Authentication gate reacting to the [authStateChanges] stream from Firebase Auth.
-/// Automatically switches between [DashboardScreen] and [LoginScreen] without manual session handling.
+/// Authentication gate driven reactively by [AuthBloc].
+/// Automatically transitions between loading splash, [DashboardScreen], and [LoginScreen].
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final authRepository = AuthScope.of(context);
+    final palette = context.palette;
 
-    return StreamBuilder<User?>(
-      stream: authRepository.authStateChanges,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            backgroundColor: AppColors.background,
+    return BlocBuilder<AuthBloc, AuthState>(
+      builder: (context, state) {
+        if (state is AuthInitial) {
+          return Scaffold(
+            backgroundColor: palette.background,
             body: Center(
               child: CircularProgressIndicator(
-                color: AppColors.primary,
+                color: palette.primary,
               ),
             ),
           );
         }
 
-        if (snapshot.hasData && snapshot.data != null) {
+        if (state is AuthAuthenticated) {
           return const DashboardScreen();
         }
 

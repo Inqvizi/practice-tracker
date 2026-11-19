@@ -1,20 +1,22 @@
 import 'dart:math' as math;
-import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/constants/app_routes.dart';
-import '../../core/errors/auth_failure.dart';
+import '../../core/services/analytics_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_palette.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/validators/validators.dart';
 import '../../core/widgets/app_logo.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/section_label.dart';
-import 'data/auth_scope.dart';
+import 'bloc/register_bloc.dart';
+import 'bloc/register_event.dart';
+import 'bloc/register_state.dart';
+import 'data/auth_repository.dart';
 
-/// Screen FR-1: Student registration screen.
-/// Features a two-panel adaptive layout (hero banner on desktop, form on right),
-/// with decorative shapes, input validation, and route switching.
+/// Screen FR-1: Student registration screen powered by [RegisterBloc].
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -29,7 +31,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -41,255 +42,255 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
-  Future<void> _handleRegister() async {
+  void _handleRegister(BuildContext blocContext) {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-
-    setState(() => _isLoading = true);
-
-    try {
-      final authRepo = AuthScope.of(context);
-      await authRepo.signUp(
-        firstName: _firstNameController.text.trim(),
-        lastName: _lastNameController.text.trim(),
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-      );
-
-      // Log analytics event
-      await FirebaseAnalytics.instance.logSignUp(signUpMethod: 'email');
-
-      // Close current screen and return to AuthGate, which renders Dashboard
-      if (mounted) {
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
-    } on AuthFailure catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to sign up. Please try again later.'),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
+    blocContext.read<RegisterBloc>().add(
+          RegisterSubmitted(
+            firstName: _firstNameController.text.trim(),
+            lastName: _lastNameController.text.trim(),
+            email: _emailController.text.trim(),
+            password: _passwordController.text,
+          ),
+        );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isDesktop = constraints.maxWidth >= AppSpacing.desktopBreakpoint;
+    return BlocProvider(
+      create: (ctx) => RegisterBloc(
+        ctx.read<AuthRepository>(),
+        ctx.read<AnalyticsService>(),
+      ),
+      child: BlocConsumer<RegisterBloc, RegisterState>(
+        listener: (context, state) {
+          if (state is RegisterSuccess) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          } else if (state is RegisterFailure) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(state.message),
+                backgroundColor: context.palette.danger,
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        },
+        builder: (context, state) {
+          final palette = context.palette;
+          final isLoading = state is RegisterLoading;
 
-          return Row(
-            children: [
-              // Left Hero Banner (Desktop only)
-              if (isDesktop)
-                Expanded(
-                  flex: 45,
-                  child: _HeroBannerPanel(),
-                ),
+          return Scaffold(
+            backgroundColor: palette.background,
+            body: LayoutBuilder(
+              builder: (context, constraints) {
+                final isDesktop =
+                    constraints.maxWidth >= AppSpacing.desktopBreakpoint;
 
-              // Right Form Container
-              Expanded(
-                flex: isDesktop ? 55 : 100,
-                child: Container(
-                  color: AppColors.surfaceMuted,
-                  height: double.infinity,
-                  child: Center(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xl,
-                        vertical: AppSpacing.xxl,
+                return Row(
+                  children: [
+                    // Left Hero Banner (Desktop only)
+                    if (isDesktop)
+                      Expanded(
+                        flex: 45,
+                        child: _HeroBannerPanel(),
                       ),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: AppSpacing.cardMaxWidth,
-                        ),
-                        child: Form(
-                          key: _formKey,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Small logo on mobile when hero is hidden
-                              if (!isDesktop) ...[
-                                const Center(
-                                  child: AppLogo(iconSize: 38, fontSize: 20),
-                                ),
-                                const SizedBox(height: AppSpacing.xl),
-                              ],
 
-                              const SectionLabel('Create account'),
-                              const SizedBox(height: AppSpacing.xs + 2),
-                              const Text(
-                                'Start tracking your practice',
-                                style: TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.4,
-                                ),
+                    // Right Form Container
+                    Expanded(
+                      flex: isDesktop ? 55 : 100,
+                      child: Container(
+                        color: palette.surfaceMuted,
+                        height: double.infinity,
+                        child: Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.xl,
+                              vertical: AppSpacing.xxl,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                maxWidth: AppSpacing.cardMaxWidth,
                               ),
-                              const SizedBox(height: 6),
-                              const Text(
-                                'Set up your student account in just a minute.',
-                                style: TextStyle(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 14,
-                                  height: 1.4,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.xl),
-
-                              // Name Row
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: AppTextField(
-                                      label: 'First name',
-                                      hint: 'e.g. John',
-                                      controller: _firstNameController,
-                                      enabled: !_isLoading,
-                                      validator: (val) => Validators.requiredField(
-                                        val,
-                                        fieldName: 'First name',
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.md),
-                                  Expanded(
-                                    child: AppTextField(
-                                      label: 'Last name',
-                                      hint: 'e.g. Doe',
-                                      controller: _lastNameController,
-                                      enabled: !_isLoading,
-                                      validator: (val) => Validators.requiredField(
-                                        val,
-                                        fieldName: 'Last name',
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: AppSpacing.lg),
-
-                              // Email
-                              AppTextField(
-                                label: 'Email address',
-                                hint: 'student@university.edu',
-                                controller: _emailController,
-                                keyboardType: TextInputType.emailAddress,
-                                enabled: !_isLoading,
-                                prefixIcon: const Icon(
-                                  Icons.mail_outline_rounded,
-                                  size: 19,
-                                  color: AppColors.textSecondary,
-                                ),
-                                validator: Validators.email,
-                              ),
-                              const SizedBox(height: AppSpacing.lg),
-
-                              // Password
-                              AppTextField(
-                                label: 'Password',
-                                hint: 'At least 8 characters',
-                                controller: _passwordController,
-                                isPassword: true,
-                                enabled: !_isLoading,
-                                prefixIcon: const Icon(
-                                  Icons.lock_outline_rounded,
-                                  size: 19,
-                                  color: AppColors.textSecondary,
-                                ),
-                                validator: Validators.password,
-                              ),
-                              const SizedBox(height: AppSpacing.lg),
-
-                              // Confirm Password
-                              AppTextField(
-                                label: 'Confirm password',
-                                hint: 'Repeat your password',
-                                controller: _confirmPasswordController,
-                                isPassword: true,
-                                enabled: !_isLoading,
-                                prefixIcon: const Icon(
-                                  Icons.lock_reset_rounded,
-                                  size: 19,
-                                  color: AppColors.textSecondary,
-                                ),
-                                validator: (val) => Validators.confirmPassword(
-                                  val,
-                                  _passwordController.text,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.xl),
-
-                              // Sign Up Button
-                              PrimaryButton(
-                                text: 'Sign up',
-                                isLoading: _isLoading,
-                                onPressed: _isLoading ? null : _handleRegister,
-                              ),
-                              const SizedBox(height: AppSpacing.lg),
-
-                              // Back to Login Link
-                              Center(
-                                child: Wrap(
-                                  alignment: WrapAlignment.center,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
+                              child: Form(
+                                key: _formKey,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text(
-                                      'Already have an account? ',
+                                    if (!isDesktop) ...[
+                                      const Center(
+                                        child: AppLogo(iconSize: 38, fontSize: 20),
+                                      ),
+                                      const SizedBox(height: AppSpacing.xl),
+                                    ],
+
+                                    const SectionLabel('Create account'),
+                                    const SizedBox(height: AppSpacing.xs + 2),
+                                    Text(
+                                      'Start tracking your practice',
                                       style: TextStyle(
-                                        color: AppColors.textSecondary,
-                                        fontSize: 13,
+                                        color: palette.textPrimary,
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -0.4,
                                       ),
                                     ),
-                                    GestureDetector(
-                                      onTap: () {
-                                        if (Navigator.of(context).canPop()) {
-                                          Navigator.of(context).pop();
-                                        } else {
-                                          Navigator.of(context).pushReplacementNamed(
-                                            AppRoutes.login,
-                                          );
-                                        }
-                                      },
-                                      child: const Text(
-                                        'Log in',
-                                        style: TextStyle(
-                                          color: AppColors.primary,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Set up your student account in just a minute.',
+                                      style: TextStyle(
+                                        color: palette.textSecondary,
+                                        fontSize: 14,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                    const SizedBox(height: AppSpacing.xl),
+
+                                    // Name Row
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: AppTextField(
+                                            label: 'First name',
+                                            hint: 'e.g. John',
+                                            controller: _firstNameController,
+                                            enabled: !isLoading,
+                                            validator: (val) =>
+                                                Validators.requiredField(
+                                              val,
+                                              fieldName: 'First name',
+                                            ),
+                                          ),
                                         ),
+                                        const SizedBox(width: AppSpacing.md),
+                                        Expanded(
+                                          child: AppTextField(
+                                            label: 'Last name',
+                                            hint: 'e.g. Doe',
+                                            controller: _lastNameController,
+                                            enabled: !isLoading,
+                                            validator: (val) =>
+                                                Validators.requiredField(
+                                              val,
+                                              fieldName: 'Last name',
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: AppSpacing.lg),
+
+                                    // Email
+                                    AppTextField(
+                                      label: 'Email address',
+                                      hint: 'student@university.edu',
+                                      controller: _emailController,
+                                      keyboardType: TextInputType.emailAddress,
+                                      enabled: !isLoading,
+                                      prefixIcon: Icon(
+                                        Icons.mail_outline_rounded,
+                                        size: 19,
+                                        color: palette.textSecondary,
+                                      ),
+                                      validator: Validators.email,
+                                    ),
+                                    const SizedBox(height: AppSpacing.lg),
+
+                                    // Password
+                                    AppTextField(
+                                      label: 'Password',
+                                      hint: 'At least 8 characters',
+                                      controller: _passwordController,
+                                      isPassword: true,
+                                      enabled: !isLoading,
+                                      prefixIcon: Icon(
+                                        Icons.lock_outline_rounded,
+                                        size: 19,
+                                        color: palette.textSecondary,
+                                      ),
+                                      validator: Validators.password,
+                                    ),
+                                    const SizedBox(height: AppSpacing.lg),
+
+                                    // Confirm Password
+                                    AppTextField(
+                                      label: 'Confirm password',
+                                      hint: 'Repeat your password',
+                                      controller: _confirmPasswordController,
+                                      isPassword: true,
+                                      enabled: !isLoading,
+                                      prefixIcon: Icon(
+                                        Icons.lock_reset_rounded,
+                                        size: 19,
+                                        color: palette.textSecondary,
+                                      ),
+                                      validator: (val) =>
+                                          Validators.confirmPassword(
+                                        val,
+                                        _passwordController.text,
+                                      ),
+                                    ),
+                                    const SizedBox(height: AppSpacing.xl),
+
+                                    // Sign Up Button
+                                    PrimaryButton(
+                                      text: 'Sign up',
+                                      isLoading: isLoading,
+                                      onPressed: isLoading
+                                          ? null
+                                          : () => _handleRegister(context),
+                                    ),
+                                    const SizedBox(height: AppSpacing.lg),
+
+                                    // Back to Login Link
+                                    Center(
+                                      child: Wrap(
+                                        alignment: WrapAlignment.center,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            'Already have an account? ',
+                                            style: TextStyle(
+                                              color: palette.textSecondary,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                          GestureDetector(
+                                            onTap: () {
+                                              if (Navigator.of(context)
+                                                  .canPop()) {
+                                                Navigator.of(context).pop();
+                                              } else {
+                                                Navigator.of(context)
+                                                    .pushReplacementNamed(
+                                                  AppRoutes.login,
+                                                );
+                                              }
+                                            },
+                                            child: Text(
+                                              'Log in',
+                                              style: TextStyle(
+                                                color: palette.primary,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-              ),
-            ],
+                  ],
+                );
+              },
+            ),
           );
         },
       ),
@@ -315,7 +316,6 @@ class _HeroBannerPanel extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          // Decorative background geometric shapes
           Positioned(
             right: -60,
             bottom: -50,
@@ -346,26 +346,19 @@ class _HeroBannerPanel extends StatelessWidget {
               ),
             ),
           ),
-
-          // Main Hero Content
           Padding(
             padding: const EdgeInsets.all(AppSpacing.xxl),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Logo with inverted badge
                 const AppLogo(inverted: true, iconSize: 42, fontSize: 22),
                 const Spacer(),
-
-                // Eyebrow
                 const SectionLabel(
                   'Build your professional story',
                   color: AppColors.sidebarActive,
                   fontSize: 12,
                 ),
                 const SizedBox(height: AppSpacing.md),
-
-                // Large Main Title
                 const Text(
                   'Every hour of practice moves you forward.',
                   style: TextStyle(
@@ -377,8 +370,6 @@ class _HeroBannerPanel extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
-
-                // Subtitle
                 const Text(
                   'Capture your work, reflect on your growth, and create a clear record of your internship journey.',
                   style: TextStyle(
@@ -388,15 +379,11 @@ class _HeroBannerPanel extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xl),
-
-                // Divider
                 Container(
                   height: 1,
                   color: Colors.white.withValues(alpha: 0.15),
                 ),
                 const SizedBox(height: AppSpacing.xl),
-
-                // Feature Highlights
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -405,7 +392,8 @@ class _HeroBannerPanel extends StatelessWidget {
                       height: 40,
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusSm),
                       ),
                       child: const Center(
                         child: Icon(
@@ -416,10 +404,10 @@ class _HeroBannerPanel extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
-                    Expanded(
+                    const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
+                        children: [
                           Text(
                             'Track meaningful progress',
                             style: TextStyle(

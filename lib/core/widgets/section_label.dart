@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_palette.dart';
 
 /// Eyebrow section label (uppercase, letter-spaced, bold, discrete).
 class SectionLabel extends StatelessWidget {
@@ -16,10 +16,11 @@ class SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Text(
       text.toUpperCase(),
       style: TextStyle(
-        color: color ?? AppColors.primary,
+        color: color ?? palette.primary,
         fontSize: fontSize,
         fontWeight: FontWeight.w700,
         letterSpacing: 1.3,

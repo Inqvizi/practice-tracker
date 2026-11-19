@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/constants/app_routes.dart';
-import '../../core/data/mock_data.dart';
 import '../../core/models/practice_entry.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_palette.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/app_scaffold.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/section_label.dart';
 import '../../core/widgets/stat_card.dart';
 import '../../core/widgets/status_badge.dart';
-import '../auth/data/auth_scope.dart';
+import '../auth/bloc/auth_bloc.dart';
+import '../auth/bloc/auth_state.dart';
+import '../entries/bloc/entries_bloc.dart';
+import '../entries/bloc/entries_state.dart';
 
-/// Screen FR-4: Dashboard screen displaying student metrics and recent diary entries.
+/// Screen FR-4: Dashboard screen displaying live student metrics and recent diary entries.
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
@@ -32,15 +35,10 @@ class DashboardScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Welcome Header Row
-                    _buildHeader(context, isDesktop),
+                    _buildHeader(context),
                     const SizedBox(height: AppSpacing.xl),
-
-                    // Metrics Stat Cards Row
-                    _buildStatCards(isDesktop),
+                    _buildStatCards(context, isDesktop),
                     const SizedBox(height: AppSpacing.xl),
-
-                    // Recent Activity Card
                     _buildRecentActivity(context, isDesktop),
                   ],
                 ),
@@ -52,205 +50,241 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildHeader(BuildContext context, bool isDesktop) {
-    final user = AuthScope.of(context).currentUser;
-    final firstName = (user?.displayName != null && user!.displayName!.trim().isNotEmpty)
-        ? user.displayName!.trim().split(' ').first
-        : 'Student';
+  Widget _buildHeader(BuildContext context) {
+    final palette = context.palette;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
+    return BlocBuilder<AuthBloc, AuthState>(
+      builder: (context, authState) {
+        final user = authState is AuthAuthenticated ? authState.user : null;
+        final firstName = (user != null && user.firstName.isNotEmpty)
+            ? user.firstName
+            : 'Student';
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SectionLabel(
+                    'Spring term 2025 · Practice Overview',
+                    color: palette.textSecondary,
+                  ),
+                  const SizedBox(height: AppSpacing.xs + 2),
+                  Text(
+                    'Welcome back, $firstName',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    "Here's a live view of your practice progress stored locally.",
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            PrimaryButton(
+              text: 'New entry',
+              isFullWidth: false,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              onPressed: () {
+                Navigator.of(context).pushNamed(AppRoutes.entryForm);
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildStatCards(BuildContext context, bool isDesktop) {
+    final palette = context.palette;
+
+    return BlocBuilder<EntriesBloc, EntriesState>(
+      builder: (context, state) {
+        final avgHours = state.entries.isEmpty
+            ? 0.0
+            : state.totalHours / state.entries.length;
+
+        final card1 = StatCard(
+          title: 'Total entries',
+          value: '${state.entries.length}',
+          badgeText: 'This term',
+          subtitle:
+              '${state.completedCount} completed · ${state.inProgressCount} in progress',
+        );
+
+        final card2 = StatCard(
+          title: 'Total hours logged',
+          value: state.totalHours.toStringAsFixed(1),
+          badgeText: 'Active term',
+          badgeColor: palette.statusDoneBackground,
+          badgeTextColor: palette.statusDoneText,
+          subtitle: 'Avg ${avgHours.toStringAsFixed(1)} hrs / entry',
+        );
+
+        final card3 = StatCard(
+          title: 'Skills acquired',
+          value: '${state.allSkills.length}',
+          badgeText: 'Unique tags',
+          chips: state.allSkills.take(3).toList(),
+          subtitle: state.allSkills.isEmpty ? 'No skills tagged yet' : null,
+        );
+
+        if (isDesktop) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: card1),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(child: card2),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(child: card3),
+            ],
+          );
+        }
+
+        return Column(
+          children: [
+            card1,
+            const SizedBox(height: AppSpacing.md),
+            card2,
+            const SizedBox(height: AppSpacing.md),
+            card3,
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildRecentActivity(BuildContext context, bool isDesktop) {
+    final palette = context.palette;
+
+    return BlocBuilder<EntriesBloc, EntriesState>(
+      builder: (context, state) {
+        final entries = state.recentEntries;
+
+        return Container(
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+            border: Border.all(color: palette.border),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionLabel(
-                'Spring term 2025 · Monday, May 26',
-                color: AppColors.textSecondary,
-              ),
-              const SizedBox(height: AppSpacing.xs + 2),
-              Text(
-                'Welcome back, $firstName',
-                style: const TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.4,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.xl,
+                  AppSpacing.lg,
+                  AppSpacing.xl,
+                  AppSpacing.md,
                 ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                "Here's a clear view of your practice progress this term.",
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 14,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        PrimaryButton(
-          text: 'New entry',
-          isFullWidth: false,
-          icon: const Icon(Icons.add_rounded, size: 18),
-          onPressed: () {
-            Navigator.of(context).pushNamed(AppRoutes.entryForm);
-          },
-        ),
-      ],
-    );
-  }
-
-  // STUB (Lab 4): aggregated practice statistics from Cloud Firestore, to be implemented in future labs
-  Widget _buildStatCards(bool isDesktop) {
-    const card1 = StatCard(
-      title: 'Total entries',
-      value: '24',
-      badgeText: 'This term',
-      subtitle: '19 completed · 5 in progress',
-    );
-
-    const card2 = StatCard(
-      title: 'Total hours logged',
-      value: '48.5',
-      badgeText: '↑ 12%',
-      badgeColor: AppColors.statusDoneBackground,
-      badgeTextColor: AppColors.statusDoneText,
-      subtitle: '+6.5 hours · this week',
-    );
-
-    const card3 = StatCard(
-      title: 'Skills acquired',
-      value: '9',
-      badgeText: '+2 recent',
-      chips: ['TypeScript', 'PostgreSQL'],
-    );
-
-    if (isDesktop) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: const [
-          Expanded(child: card1),
-          SizedBox(width: AppSpacing.lg),
-          Expanded(child: card2),
-          SizedBox(width: AppSpacing.lg),
-          Expanded(child: card3),
-        ],
-      );
-    } else {
-      return Column(
-        children: const [
-          card1,
-          SizedBox(height: AppSpacing.md),
-          card2,
-          SizedBox(height: AppSpacing.md),
-          card3,
-        ],
-      );
-    }
-  }
-
-  // STUB (Lab 4): practice entries from Cloud Firestore, to be implemented in future labs
-  Widget _buildRecentActivity(BuildContext context, bool isDesktop) {
-    final entries = MockData.initialEntries;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Activity Card Header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.xl,
-              AppSpacing.lg,
-              AppSpacing.xl,
-              AppSpacing.md,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    Text(
-                      'Recent activity',
-                      style: TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Recent activity',
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Your most recent practice entries',
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Your five most recent practice entries',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 13,
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(context)
+                            .pushReplacementNamed(AppRoutes.entries);
+                      },
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'View all entries',
+                            style: TextStyle(
+                              color: palette.primary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.arrow_forward_rounded, size: 14),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                TextButton(
-                  onPressed: () {
-                    Navigator.of(context).pushReplacementNamed(AppRoutes.entries);
-                  },
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Text(
-                        'View all entries',
-                        style: TextStyle(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
+              ),
+              const Divider(height: 1),
+              if (entries.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(AppSpacing.xl),
+                  child: Center(
+                    child: Text(
+                      'No practice entries yet. Click "New entry" to log your first task.',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 13,
                       ),
-                      SizedBox(width: 4),
-                      Icon(Icons.arrow_forward_rounded, size: 14),
-                    ],
+                    ),
                   ),
-                ),
-              ],
-            ),
+                )
+              else if (isDesktop)
+                _buildDesktopTable(context, entries)
+              else
+                _buildMobileEntriesList(context, entries),
+            ],
           ),
-          const Divider(height: 1),
-
-          // Entries Table / List
-          if (isDesktop)
-            _buildDesktopTable(context, entries)
-          else
-            _buildMobileEntriesList(context, entries),
-        ],
-      ),
+        );
+      },
     );
   }
 
   Widget _buildDesktopTable(BuildContext context, List<PracticeEntry> entries) {
+    final palette = context.palette;
+
     return Column(
       children: [
-        // Table Header
         Container(
-          color: AppColors.surfaceMuted,
+          color: palette.surfaceMuted,
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.xl,
             vertical: AppSpacing.sm + 2,
           ),
           child: Row(
-            children: const [
+            children: [
               SizedBox(
                 width: 130,
                 child: Text(
                   'DATE',
                   style: TextStyle(
-                    color: AppColors.textSecondary,
+                    color: palette.textSecondary,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.8,
@@ -262,7 +296,7 @@ class DashboardScreen extends StatelessWidget {
                 child: Text(
                   'TASK',
                   style: TextStyle(
-                    color: AppColors.textSecondary,
+                    color: palette.textSecondary,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.8,
@@ -274,7 +308,7 @@ class DashboardScreen extends StatelessWidget {
                 child: Text(
                   'HOURS',
                   style: TextStyle(
-                    color: AppColors.textSecondary,
+                    color: palette.textSecondary,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.8,
@@ -286,7 +320,7 @@ class DashboardScreen extends StatelessWidget {
                 child: Text(
                   'STATUS',
                   style: TextStyle(
-                    color: AppColors.textSecondary,
+                    color: palette.textSecondary,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.8,
@@ -300,7 +334,7 @@ class DashboardScreen extends StatelessWidget {
                   child: Text(
                     'ACTION',
                     style: TextStyle(
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.8,
@@ -312,24 +346,22 @@ class DashboardScreen extends StatelessWidget {
           ),
         ),
         const Divider(height: 1),
-
-        // Table Rows
         ...entries.map((entry) {
           return Column(
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.xl,
-                  vertical: AppSpacing.md,
+                  vertical: 12,
                 ),
                 child: Row(
                   children: [
                     SizedBox(
                       width: 130,
                       child: Text(
-                        entry.date,
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
+                        entry.formattedDate,
+                        style: TextStyle(
+                          color: palette.textSecondary,
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                         ),
@@ -344,8 +376,8 @@ class DashboardScreen extends StatelessWidget {
                           children: [
                             Text(
                               entry.title,
-                              style: const TextStyle(
-                                color: AppColors.textPrimary,
+                              style: TextStyle(
+                                color: palette.textPrimary,
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -355,8 +387,8 @@ class DashboardScreen extends StatelessWidget {
                               entry.description,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: AppColors.textSecondary,
+                              style: TextStyle(
+                                color: palette.textSecondary,
                                 fontSize: 13,
                               ),
                             ),
@@ -368,8 +400,8 @@ class DashboardScreen extends StatelessWidget {
                       width: 90,
                       child: Text(
                         '${entry.hours} hrs',
-                        style: const TextStyle(
-                          color: AppColors.textPrimary,
+                        style: TextStyle(
+                          color: palette.textPrimary,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
@@ -388,12 +420,15 @@ class DashboardScreen extends StatelessWidget {
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: () {
-                            Navigator.of(context).pushNamed(AppRoutes.entryForm);
+                            Navigator.of(context).pushNamed(
+                              AppRoutes.entryDetail,
+                              arguments: entry.id,
+                            );
                           },
-                          child: const Text(
+                          child: Text(
                             'View details',
                             style: TextStyle(
-                              color: AppColors.primary,
+                              color: palette.primary,
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),
@@ -412,50 +447,60 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildMobileEntriesList(BuildContext context, List<PracticeEntry> entries) {
-    return ListView.separated(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: entries.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final entry = entries[index];
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg,
-            vertical: AppSpacing.sm,
-          ),
-          title: Text(
-            entry.title,
-            style: const TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 14,
+  Widget _buildMobileEntriesList(
+      BuildContext context, List<PracticeEntry> entries) {
+    final palette = context.palette;
+
+    return Material(
+      color: Colors.transparent,
+      child: ListView.separated(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: entries.length,
+        separatorBuilder: (_, _) => const Divider(height: 1),
+        itemBuilder: (context, index) {
+          final entry = entries[index];
+          return ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.sm,
             ),
-          ),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 4),
-              Text(
-                '${entry.date} · ${entry.hours} hrs',
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 12,
-                ),
+            title: Text(
+              entry.title,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
               ),
-              const SizedBox(height: 6),
-              StatusBadge(status: entry.status),
-            ],
-          ),
-          trailing: const Icon(
-            Icons.chevron_right_rounded,
-            color: AppColors.textSecondary,
-          ),
-          onTap: () {
-            Navigator.of(context).pushNamed(AppRoutes.entryForm);
-          },
-        );
-      },
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 4),
+                Text(
+                  '${entry.formattedDate} · ${entry.hours} hrs',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                StatusBadge(status: entry.status),
+              ],
+            ),
+            trailing: Icon(
+              Icons.chevron_right_rounded,
+              color: palette.textSecondary,
+            ),
+            onTap: () {
+              Navigator.of(context).pushNamed(
+                AppRoutes.entryDetail,
+                arguments: entry.id,
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }

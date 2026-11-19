@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
-import '../../features/auth/data/auth_scope.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../features/auth/bloc/auth_bloc.dart';
+import '../../features/auth/bloc/auth_event.dart';
+import '../../features/auth/bloc/auth_state.dart';
+import '../../features/profile/bloc/profile_bloc.dart';
 import '../constants/app_routes.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_palette.dart';
 import '../theme/app_spacing.dart';
 import 'app_logo.dart';
 import 'section_label.dart';
 import 'user_avatar.dart';
 
 /// Navigation sidebar component.
-/// Used directly as a desktop left panel and as a Drawer content for mobile/narrow views.
+/// Used directly as a desktop left panel and as Drawer content for narrow views.
 class Sidebar extends StatelessWidget {
   final String currentRoute;
 
@@ -32,159 +36,159 @@ class Sidebar extends StatelessWidget {
     Navigator.of(context).pushReplacementNamed(route);
   }
 
-  Future<void> _logOut(BuildContext context) async {
-    try {
-      final authRepo = AuthScope.of(context);
-      await authRepo.signOut();
-      if (context.mounted) {
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
-    } catch (_) {
-      // Ignore errors; AuthGate updates the interface automatically
-    }
+  void _logOut(BuildContext context) {
+    context.read<AuthBloc>().add(const AuthSignOutRequested());
   }
 
   @override
   Widget build(BuildContext context) {
-    final user = AuthScope.of(context).currentUser;
-    final displayName = (user?.displayName != null && user!.displayName!.trim().isNotEmpty)
-        ? user.displayName!.trim()
-        : 'Student';
-    final email = user?.email ?? '';
+    final palette = context.palette;
 
-    return Container(
-      width: AppSpacing.sidebarWidth,
-      height: double.infinity,
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(
-          right: BorderSide(color: AppColors.border),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Logo Header
-          const Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.xl,
-              AppSpacing.lg,
-              AppSpacing.lg,
+    return BlocBuilder<AuthBloc, AuthState>(
+      builder: (context, authState) {
+        final user = authState is AuthAuthenticated ? authState.user : null;
+        final displayName = user?.effectiveDisplayName ?? 'Student';
+        final email = user?.email ?? '';
+        final localImageBytes =
+            context.select((ProfileBloc bloc) => bloc.state.localImageBytes);
+
+        return Container(
+          width: AppSpacing.sidebarWidth,
+          height: double.infinity,
+          decoration: BoxDecoration(
+            color: palette.surface,
+            border: Border(
+              right: BorderSide(color: palette.border),
             ),
-            child: AppLogo(),
           ),
-
-          const SizedBox(height: AppSpacing.md),
-
-          // Workspace Section Header
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            child: SectionLabel('Workspace', color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-
-          // Menu Items
-          _SidebarItem(
-            icon: Icons.home_rounded,
-            label: 'Dashboard',
-            isActive: currentRoute == AppRoutes.dashboard,
-            onTap: () => _navigateTo(context, AppRoutes.dashboard),
-          ),
-          _SidebarItem(
-            icon: Icons.assignment_outlined,
-            label: 'Practice Entries',
-            isActive: currentRoute == AppRoutes.entries ||
-                currentRoute == AppRoutes.entryForm,
-            onTap: () => _navigateTo(context, AppRoutes.entries),
-          ),
-          _SidebarItem(
-            icon: Icons.person_outline_rounded,
-            label: 'Profile',
-            isActive: currentRoute == AppRoutes.profile,
-            onTap: () => _navigateTo(context, AppRoutes.profile),
-          ),
-
-          const Spacer(),
-
-          // Bottom Mini Profile & Log Out
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            margin: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    UserAvatar(
-                      user: user,
-                      radius: 18,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            displayName,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppColors.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Text(
-                            email.isNotEmpty ? email : 'Student',
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Logo Header
+              const Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.xl,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                InkWell(
-                  onTap: () => _logOut(context),
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.xs,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      children: const [
-                        Icon(
-                          Icons.logout_rounded,
-                          size: 16,
-                          color: AppColors.textSecondary,
+                child: AppLogo(),
+              ),
+
+              const SizedBox(height: AppSpacing.md),
+
+              // Workspace Section Header
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                child: SectionLabel('Workspace', color: palette.textSecondary),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+
+              // Menu Items
+              _SidebarItem(
+                icon: Icons.home_rounded,
+                label: 'Dashboard',
+                isActive: currentRoute == AppRoutes.dashboard,
+                onTap: () => _navigateTo(context, AppRoutes.dashboard),
+              ),
+              _SidebarItem(
+                icon: Icons.assignment_outlined,
+                label: 'Practice Entries',
+                isActive: currentRoute == AppRoutes.entries ||
+                    currentRoute == AppRoutes.entryDetail ||
+                    currentRoute == AppRoutes.entryForm,
+                onTap: () => _navigateTo(context, AppRoutes.entries),
+              ),
+              _SidebarItem(
+                icon: Icons.person_outline_rounded,
+                label: 'Profile',
+                isActive: currentRoute == AppRoutes.profile,
+                onTap: () => _navigateTo(context, AppRoutes.profile),
+              ),
+
+              const Spacer(),
+
+              // Bottom Mini Profile & Log Out
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                margin: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: palette.background,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        UserAvatar(
+                          user: user,
+                          radius: 18,
+                          localImageBytes: localImageBytes,
                         ),
-                        SizedBox(width: AppSpacing.sm),
-                        Text(
-                          'Log out',
-                          style: TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                displayName,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                email.isNotEmpty ? email : 'Student',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: AppSpacing.sm),
+                    InkWell(
+                      onTap: () => _logOut(context),
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xs,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.logout_rounded,
+                              size: 16,
+                              color: palette.textSecondary,
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Text(
+                              'Log out',
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -204,13 +208,15 @@ class _SidebarItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Container(
       margin: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: 3,
       ),
       decoration: BoxDecoration(
-        color: isActive ? AppColors.sidebarActive : Colors.transparent,
+        color: isActive ? palette.sidebarActive : Colors.transparent,
         borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
       ),
       child: Material(
@@ -231,21 +237,21 @@ class _SidebarItem extends StatelessWidget {
                     height: 16,
                     margin: const EdgeInsets.only(right: 8),
                     decoration: BoxDecoration(
-                      color: AppColors.primary,
+                      color: palette.primary,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
                 Icon(
                   icon,
                   size: 20,
-                  color: isActive ? AppColors.primary : AppColors.textSecondary,
+                  color: isActive ? palette.primary : palette.textSecondary,
                 ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Text(
                     label,
                     style: TextStyle(
-                      color: isActive ? AppColors.primary : AppColors.textPrimary,
+                      color: isActive ? palette.primary : palette.textPrimary,
                       fontSize: 14,
                       fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
                     ),

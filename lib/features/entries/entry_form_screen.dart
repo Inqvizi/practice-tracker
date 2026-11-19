@@ -1,19 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/constants/app_routes.dart';
 import '../../core/models/practice_entry.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_palette.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/app_scaffold.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/section_label.dart';
 import '../../core/widgets/skill_chip.dart';
+import 'bloc/entries_bloc.dart';
+import 'bloc/entries_event.dart';
 
 /// Screen FR-5 Create/Update: Interactive editor form for practice diary entries.
-/// Includes date picking, segment status selection, dynamic skill tag management,
-/// and client-side form validation.
+/// Persists creations and updates via [EntriesBloc] into [LocalStorageService].
 class EntryFormScreen extends StatefulWidget {
-  const EntryFormScreen({super.key});
+  final PracticeEntry? initialEntry;
+
+  const EntryFormScreen({
+    super.key,
+    this.initialEntry,
+  });
 
   @override
   State<EntryFormScreen> createState() => _EntryFormScreenState();
@@ -29,22 +36,45 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
   late final TextEditingController _descriptionController;
   late final TextEditingController _newSkillController;
 
-  PracticeStatus _status = PracticeStatus.done;
-  final List<String> _skills = ['Flutter', 'Dart', 'State Management'];
+  late PracticeStatus _status;
+  late final List<String> _skills;
+
+  static const _suggestedSkills = [
+    'Flutter',
+    'Dart',
+    'BLoC',
+    'REST API',
+    'Firebase',
+    'SQL',
+    'Unit Testing',
+  ];
+
+  bool get _isEditing => widget.initialEntry != null;
 
   @override
   void initState() {
     super.initState();
-    _selectedDate = DateTime(2025, 5, 26);
+    final initial = widget.initialEntry;
+    if (initial != null) {
+      _selectedDate = initial.date;
+      _hoursController =
+          TextEditingController(text: initial.hours.toString());
+      _titleController = TextEditingController(text: initial.title);
+      _descriptionController =
+          TextEditingController(text: initial.description);
+      _status = initial.status;
+      _skills = List<String>.from(initial.skills);
+    } else {
+      _selectedDate = DateTime.now();
+      _hoursController = TextEditingController();
+      _titleController = TextEditingController();
+      _descriptionController = TextEditingController();
+      _status = PracticeStatus.inProgress;
+      _skills = <String>[];
+    }
+
     _dateController =
         TextEditingController(text: _formatDate(_selectedDate));
-    _hoursController = TextEditingController(text: '3.5');
-    _titleController =
-        TextEditingController(text: 'UI component design system');
-    _descriptionController = TextEditingController(
-      text:
-          'Constructed reusable layout scaffolding, input primitives, and verified cross-platform responsiveness.',
-    );
     _newSkillController = TextEditingController();
   }
 
@@ -61,7 +91,7 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
   String _formatDate(DateTime dt) {
     const months = [
       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ];
     return '${months[dt.month - 1]} ${dt.day}, ${dt.year}';
   }
@@ -81,12 +111,14 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
     }
   }
 
-  void _addSkill() {
-    final text = _newSkillController.text.trim();
+  void _addSkill([String? preset]) {
+    final text = (preset ?? _newSkillController.text).trim();
     if (text.isNotEmpty && !_skills.contains(text)) {
       setState(() {
         _skills.add(text);
-        _newSkillController.clear();
+        if (preset == null) {
+          _newSkillController.clear();
+        }
       });
     }
   }
@@ -98,30 +130,48 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
   }
 
   void _saveEntry() {
-    if (_formKey.currentState?.validate() ?? false) {
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Practice entry saved successfully.'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 2),
-        ),
-      );
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final parsedHours = double.parse(_hoursController.text.trim());
+    final entry = PracticeEntry(
+      id: widget.initialEntry?.id ??
+          'entry-${DateTime.now().millisecondsSinceEpoch}',
+      date: _selectedDate,
+      title: _titleController.text.trim(),
+      description: _descriptionController.text.trim(),
+      hours: parsedHours,
+      skills: List<String>.from(_skills),
+      status: _status,
+    );
+
+    final bloc = context.read<EntriesBloc>();
+    if (_isEditing) {
+      bloc.add(EntryUpdated(entry));
+    } else {
+      bloc.add(EntryAdded(entry));
     }
+
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return AppScaffold(
       currentRoute: AppRoutes.entryForm,
-      breadcrumb: 'Workspace > Practice Entries / Entry details',
+      breadcrumb: _isEditing
+          ? 'Workspace > Practice Entries > Edit entry'
+          : 'Workspace > Practice Entries > New entry',
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isDesktop = constraints.maxWidth >= AppSpacing.desktopBreakpoint;
 
           return SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.xl),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xl,
+              vertical: AppSpacing.lg,
+            ),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1000),
@@ -130,21 +180,21 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Back Button & Header
+                      // Back Button & Status Badge
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           TextButton.icon(
                             onPressed: () => Navigator.of(context).pop(),
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.arrow_back_ios_new_rounded,
                               size: 14,
-                              color: AppColors.primary,
+                              color: palette.primary,
                             ),
-                            label: const Text(
+                            label: Text(
                               'Back to entries',
                               style: TextStyle(
-                                color: AppColors.primary,
+                                color: palette.primary,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -155,24 +205,24 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.surfaceMuted,
+                              color: palette.surfaceMuted,
                               borderRadius:
                                   BorderRadius.circular(AppSpacing.radiusXl),
-                              border: Border.all(color: AppColors.border),
+                              border: Border.all(color: palette.border),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
-                              children: const [
+                              children: [
                                 Icon(
-                                  Icons.check_circle_outline_rounded,
+                                  Icons.save_outlined,
                                   size: 14,
-                                  color: AppColors.success,
+                                  color: palette.success,
                                 ),
-                                SizedBox(width: 4),
+                                const SizedBox(width: 4),
                                 Text(
-                                  'Draft saved',
+                                  _isEditing ? 'Editing record' : 'Local storage ready',
                                   style: TextStyle(
-                                    color: AppColors.textSecondary,
+                                    color: palette.textSecondary,
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -184,35 +234,37 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
 
-                      const SectionLabel('New practice log'),
+                      SectionLabel(
+                        _isEditing ? 'Update practice log' : 'New practice log',
+                      ),
                       const SizedBox(height: AppSpacing.xs + 2),
-                      const Text(
-                        'Add practice entry',
+                      Text(
+                        _isEditing ? 'Edit practice entry' : 'Add practice entry',
                         style: TextStyle(
-                          color: AppColors.textPrimary,
+                          color: palette.textPrimary,
                           fontSize: 28,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.4,
                         ),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         'Fields marked with an asterisk are required.',
                         style: TextStyle(
-                          color: AppColors.textSecondary,
+                          color: palette.textSecondary,
                           fontSize: 13,
                         ),
                       ),
-                      const SizedBox(height: AppSpacing.xl),
+                      const SizedBox(height: AppSpacing.lg),
 
                       // Form Content Card
                       Container(
                         padding: const EdgeInsets.all(AppSpacing.xl),
                         decoration: BoxDecoration(
-                          color: AppColors.surface,
+                          color: palette.surface,
                           borderRadius:
                               BorderRadius.circular(AppSpacing.radiusLg),
-                          border: Border.all(color: AppColors.border),
+                          border: Border.all(color: palette.border),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -222,23 +274,25 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Expanded(
-                                      flex: 5, child: _buildLogDetailsColumn()),
+                                      flex: 5,
+                                      child: _buildLogDetailsColumn(context)),
                                   const SizedBox(width: AppSpacing.xxl),
                                   Expanded(
-                                      flex: 6, child: _buildActivityColumn()),
+                                      flex: 6,
+                                      child: _buildActivityColumn(context)),
                                 ],
                               )
                             else ...[
-                              _buildLogDetailsColumn(),
+                              _buildLogDetailsColumn(context),
                               const SizedBox(height: AppSpacing.xl),
                               const Divider(height: 1),
                               const SizedBox(height: AppSpacing.xl),
-                              _buildActivityColumn(),
+                              _buildActivityColumn(context),
                             ],
 
-                            const SizedBox(height: AppSpacing.xxl),
-                            const Divider(height: 1),
                             const SizedBox(height: AppSpacing.lg),
+                            const Divider(height: 1),
+                            const SizedBox(height: AppSpacing.md),
 
                             // Footer Actions
                             Row(
@@ -246,17 +300,19 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
                               children: [
                                 TextButton(
                                   onPressed: () => Navigator.of(context).pop(),
-                                  child: const Text(
+                                  child: Text(
                                     'Cancel',
                                     style: TextStyle(
-                                      color: AppColors.textSecondary,
+                                      color: palette.textSecondary,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ),
                                 const SizedBox(width: AppSpacing.md),
                                 PrimaryButton(
-                                  text: 'Save entry',
+                                  text: _isEditing
+                                      ? 'Update entry'
+                                      : 'Save entry',
                                   isFullWidth: false,
                                   icon: const Icon(Icons.check_rounded, size: 18),
                                   onPressed: _saveEntry,
@@ -277,7 +333,9 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
     );
   }
 
-  Widget _buildLogDetailsColumn() {
+  Widget _buildLogDetailsColumn(BuildContext context) {
+    final palette = context.palette;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -292,10 +350,10 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
               label: 'Date *',
               hint: 'Select date',
               controller: _dateController,
-              prefixIcon: const Icon(
+              prefixIcon: Icon(
                 Icons.calendar_month_outlined,
                 size: 19,
-                color: AppColors.textSecondary,
+                color: palette.textSecondary,
               ),
               validator: (val) =>
                   (val == null || val.trim().isEmpty) ? 'Date is required' : null,
@@ -310,14 +368,14 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
           hint: 'e.g. 3.5',
           controller: _hoursController,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          suffixIcon: const Padding(
-            padding: EdgeInsets.only(right: 12),
+          suffixIcon: Padding(
+            padding: const EdgeInsets.only(right: 12),
             child: Center(
               widthFactor: 0.0,
               child: Text(
                 'hours',
                 style: TextStyle(
-                  color: AppColors.textSecondary,
+                  color: palette.textSecondary,
                   fontSize: 13,
                 ),
               ),
@@ -327,8 +385,9 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
             if (val == null || val.trim().isEmpty) {
               return 'Hours are required';
             }
-            if (double.tryParse(val) == null) {
-              return 'Enter a valid number';
+            final parsed = double.tryParse(val.trim());
+            if (parsed == null || parsed <= 0 || parsed > 24) {
+              return 'Enter valid hours (0.5 – 24)';
             }
             return null;
           },
@@ -336,10 +395,10 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
         const SizedBox(height: AppSpacing.lg),
 
         // Status Segment Toggle
-        const Text(
+        Text(
           'Status *',
           style: TextStyle(
-            color: AppColors.textPrimary,
+            color: palette.textPrimary,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -348,14 +407,15 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
         Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: AppColors.background,
+            color: palette.background,
             borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: palette.border),
           ),
           child: Row(
             children: [
               Expanded(
                 child: _buildSegmentButton(
+                  context,
                   title: 'In progress',
                   selected: _status == PracticeStatus.inProgress,
                   onTap: () =>
@@ -364,6 +424,7 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
               ),
               Expanded(
                 child: _buildSegmentButton(
+                  context,
                   title: 'Done',
                   selected: _status == PracticeStatus.done,
                   onTap: () => setState(() => _status = PracticeStatus.done),
@@ -376,18 +437,21 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
     );
   }
 
-  Widget _buildSegmentButton({
+  Widget _buildSegmentButton(
+    BuildContext context, {
     required String title,
     required bool selected,
     required VoidCallback onTap,
   }) {
+    final palette = context.palette;
+
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: selected ? AppColors.surface : Colors.transparent,
+          color: selected ? palette.surface : Colors.transparent,
           borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
           boxShadow: selected
               ? const [
@@ -403,7 +467,7 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
           child: Text(
             title,
             style: TextStyle(
-              color: selected ? AppColors.primary : AppColors.textSecondary,
+              color: selected ? palette.primary : palette.textSecondary,
               fontSize: 13,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             ),
@@ -413,7 +477,9 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
     );
   }
 
-  Widget _buildActivityColumn() {
+  Widget _buildActivityColumn(BuildContext context) {
+    final palette = context.palette;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -423,7 +489,7 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
         // Task Title
         AppTextField(
           label: 'Task title *',
-          hint: 'e.g. Implemented authentication flow',
+          hint: 'e.g. Implemented BLoC authentication flow',
           controller: _titleController,
           validator: (val) =>
               (val == null || val.trim().isEmpty) ? 'Title is required' : null,
@@ -445,10 +511,10 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
         const SizedBox(height: AppSpacing.lg),
 
         // Skills Gained
-        const Text(
+        Text(
           'Skills gained',
           style: TextStyle(
-            color: AppColors.textPrimary,
+            color: palette.textPrimary,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -494,6 +560,28 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
               onPressed: _addSkill,
             ),
           ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: _suggestedSkills
+              .where((s) => !_skills.contains(s))
+              .map(
+                (skill) => ActionChip(
+                  label: Text(
+                    '+ $skill',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                  backgroundColor: palette.surfaceMuted,
+                  side: BorderSide(color: palette.border),
+                  onPressed: () => _addSkill(skill),
+                ),
+              )
+              .toList(),
         ),
       ],
     );

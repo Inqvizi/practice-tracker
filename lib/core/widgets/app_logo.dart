@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_palette.dart';
 import '../theme/app_spacing.dart';
 
 /// Reusable application brand logo widget.
-/// Supports dark mode or light tile mode (e.g., inside the dark registration hero panel).
+/// Supports adaptive theme mode and inverted light tile mode for hero banners.
 class AppLogo extends StatelessWidget {
   final bool inverted;
   final double iconSize;
@@ -18,10 +19,12 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textColor = inverted ? AppColors.textLight : AppColors.textPrimary;
-    final trackerColor = inverted ? AppColors.sidebarActive : AppColors.primary;
-    final tileColor = inverted ? AppColors.surface : AppColors.primary;
-    final iconColor = inverted ? AppColors.primary : AppColors.textLight;
+    final palette = context.palette;
+    final onPrimary = Theme.of(context).colorScheme.onPrimary;
+    final textColor = inverted ? AppColors.textLight : palette.textPrimary;
+    final trackerColor = inverted ? AppColors.sidebarActive : palette.primary;
+    final tileColor = inverted ? AppColors.surface : palette.primary;
+    final iconColor = inverted ? AppColors.primary : onPrimary;
 
     return Row(
       mainAxisSize: MainAxisSize.min,

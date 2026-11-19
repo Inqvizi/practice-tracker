@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/practice_entry.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_palette.dart';
 import '../theme/app_spacing.dart';
 
 /// Status badge pill with a colored indicator dot (Done / In progress).
@@ -14,13 +14,12 @@ class StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final isDone = status == PracticeStatus.done;
-    final bgColor = isDone
-        ? AppColors.statusDoneBackground
-        : AppColors.statusProgressBackground;
-    final textColor = isDone
-        ? AppColors.statusDoneText
-        : AppColors.statusProgressText;
+    final bgColor =
+        isDone ? palette.statusDoneBackground : palette.statusProgressBackground;
+    final textColor =
+        isDone ? palette.statusDoneText : palette.statusProgressText;
 
     return Container(
       padding: const EdgeInsets.symmetric(

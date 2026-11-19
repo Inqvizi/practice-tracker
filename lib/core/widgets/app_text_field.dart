@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_palette.dart';
 
 /// Reusable input field with an external top label, prefix/suffix icons,
 /// optional password visibility toggle, and validation support.
@@ -50,14 +50,16 @@ class _AppTextFieldState extends State<AppTextField> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           widget.label,
-          style: const TextStyle(
-            color: AppColors.textPrimary,
+          style: TextStyle(
+            color: palette.textPrimary,
             fontSize: 13,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.1,
@@ -74,13 +76,13 @@ class _AppTextFieldState extends State<AppTextField> {
           validator: widget.validator,
           onChanged: widget.onChanged,
           style: TextStyle(
-            color: widget.readOnly ? AppColors.textSecondary : AppColors.textPrimary,
+            color: widget.readOnly ? palette.textSecondary : palette.textPrimary,
             fontSize: 14,
             fontWeight: FontWeight.normal,
           ),
           decoration: InputDecoration(
             hintText: widget.hint,
-            fillColor: widget.readOnly ? AppColors.surfaceMuted : AppColors.surface,
+            fillColor: widget.readOnly ? palette.surfaceMuted : palette.surface,
             filled: true,
             prefixIcon: widget.prefixIcon,
             suffixIcon: widget.isPassword
@@ -89,7 +91,7 @@ class _AppTextFieldState extends State<AppTextField> {
                       _obscureText
                           ? Icons.visibility_outlined
                           : Icons.visibility_off_outlined,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                       size: 20,
                     ),
                     onPressed: () {
@@ -100,8 +102,8 @@ class _AppTextFieldState extends State<AppTextField> {
                   )
                 : widget.suffixIcon,
             helperText: widget.helperText,
-            helperStyle: const TextStyle(
-              color: AppColors.textSecondary,
+            helperStyle: TextStyle(
+              color: palette.textSecondary,
               fontSize: 12,
             ),
           ),

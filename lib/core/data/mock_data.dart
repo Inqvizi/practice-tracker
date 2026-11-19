@@ -1,67 +1,81 @@
 import '../models/practice_entry.dart';
-import '../models/user_profile.dart';
 
-/// Static mock data for Practice Tracker application.
+/// Static seed data used to initialize local storage on first launch.
 abstract final class MockData {
-  /// STUB (Lab 4): academic group is not stored in Firebase Auth
+  /// Default academic group label shown when none has been customized locally yet.
   static const String defaultAcademicGroup = 'PZ-32 · Software Engineering';
 
-  /// STUB (Lab 4): mock student profile preserved for Lab 2 / Lab 3 compatibility
-  static const UserProfile currentUser = UserProfile(
-    firstName: 'Oleksandr',
-    lastName: 'Firko',
-    email: 'oleksandr.firko@university.edu',
-    group: 'PZ-32',
-    specialty: 'Software Engineering',
-    role: 'Student',
-  );
-
-  /// STUB (Lab 4): practice entries from Cloud Firestore, to be implemented in future labs
-  static const List<PracticeEntry> initialEntries = [
+  /// Initial practice entries seeded into [LocalEntriesRepository] when storage is empty.
+  static final List<PracticeEntry> initialEntries = [
     PracticeEntry(
       id: 'entry-1',
-      date: 'May 24, 2025',
-      title: 'REST API authentication',
-      description: 'Implemented JWT authentication and refresh token handling.',
-      hours: 3.5,
-      skills: ['Dart', 'REST API', 'JWT'],
+      date: DateTime(2025, 5, 26),
+      title: 'BLoC state management & local persistence',
+      description:
+          'Refactored application state to flutter_bloc and persisted practice logs, preferences, and theme mode in SharedPreferences.',
+      hours: 4.5,
+      skills: const ['Flutter', 'Dart', 'BLoC'],
       status: PracticeStatus.done,
     ),
     PracticeEntry(
       id: 'entry-2',
-      date: 'May 22, 2025',
-      title: 'Database schema update',
-      description: 'Added migrations and optimized queries for practice entries.',
-      hours: 4.0,
-      skills: ['PostgreSQL', 'SQL'],
+      date: DateTime(2025, 5, 24),
+      title: 'REST API authentication',
+      description:
+          'Implemented Firebase Email/Password authentication, token refresh, and centralized AuthFailure error mapping.',
+      hours: 3.5,
+      skills: const ['Dart', 'REST API', 'Firebase', 'JWT'],
       status: PracticeStatus.done,
     ),
     PracticeEntry(
       id: 'entry-3',
-      date: 'May 20, 2025',
-      title: 'Unit test coverage',
-      description: 'Expanded service-layer tests and documented edge cases.',
-      hours: 2.5,
-      skills: ['Unit Testing', 'Dart'],
-      status: PracticeStatus.inProgress,
+      date: DateTime(2025, 5, 22),
+      title: 'Database schema update',
+      description:
+          'Added normalized migrations and indexed queries for student practice entries and skill tags.',
+      hours: 4.0,
+      skills: const ['PostgreSQL', 'SQL'],
+      status: PracticeStatus.done,
     ),
     PracticeEntry(
       id: 'entry-4',
-      date: 'May 17, 2025',
-      title: 'Sprint planning',
-      description: 'Prepared engineering tasks and estimates for the next sprint.',
-      hours: 2.0,
-      skills: ['Agile', 'Scrum'],
-      status: PracticeStatus.done,
+      date: DateTime(2025, 5, 20),
+      title: 'Unit & BLoC test coverage',
+      description:
+          'Expanded repository, validator, and BLoC state transition unit tests and documented edge cases.',
+      hours: 3.0,
+      skills: const ['Unit Testing', 'Dart', 'BLoC'],
+      status: PracticeStatus.inProgress,
     ),
     PracticeEntry(
       id: 'entry-5',
-      date: 'May 15, 2025',
-      title: 'UI component design system',
-      description: 'Developed responsive design system tokens and reusable widgets.',
-      hours: 3.5,
-      skills: ['Flutter', 'Design System'],
+      date: DateTime(2025, 5, 17),
+      title: 'Sprint planning & backlog grooming',
+      description:
+          'Prepared engineering tasks, acceptance criteria, and effort estimates for the next internship sprint.',
+      hours: 2.0,
+      skills: const ['Agile'],
       status: PracticeStatus.done,
+    ),
+    PracticeEntry(
+      id: 'entry-6',
+      date: DateTime(2025, 5, 15),
+      title: 'UI component design system',
+      description:
+          'Developed adaptive light/dark palette tokens, custom slivers, and reusable responsive layout widgets.',
+      hours: 3.5,
+      skills: const ['Flutter', 'Design System'],
+      status: PracticeStatus.done,
+    ),
+    PracticeEntry(
+      id: 'entry-7',
+      date: DateTime(2025, 5, 12),
+      title: 'Crash telemetry & analytics pipeline',
+      description:
+          'Integrated Sentry Web SDK and FirebaseAnalyticsObserver for diagnostics and route engagement tracking.',
+      hours: 2.5,
+      skills: const ['Firebase', 'Flutter'],
+      status: PracticeStatus.inProgress,
     ),
   ];
 }

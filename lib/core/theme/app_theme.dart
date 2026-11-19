@@ -1,27 +1,40 @@
 import 'package:flutter/material.dart';
-import 'app_colors.dart';
+import 'app_palette.dart';
 import 'app_spacing.dart';
 
-/// Centralized Material 3 theme configuration for Practice Tracker.
+/// Centralized Material 3 light and dark theme configuration for Practice Tracker.
 abstract final class AppTheme {
-  static ThemeData get lightTheme {
+  static ThemeData get lightTheme =>
+      _buildTheme(palette: AppPalette.light, brightness: Brightness.light);
+
+  static ThemeData get darkTheme =>
+      _buildTheme(palette: AppPalette.dark, brightness: Brightness.dark);
+
+  static ThemeData _buildTheme({
+    required AppPalette palette,
+    required Brightness brightness,
+  }) {
     final baseColorScheme = ColorScheme.fromSeed(
-      seedColor: AppColors.primary,
-      primary: AppColors.primary,
-      onPrimary: AppColors.textLight,
-      surface: AppColors.surface,
-      onSurface: AppColors.textPrimary,
-      error: AppColors.danger,
-      onError: AppColors.textLight,
-      brightness: Brightness.light,
+      seedColor: palette.primary,
+      primary: palette.primary,
+      onPrimary: brightness == Brightness.dark
+          ? const Color(0xFF0F172A)
+          : palette.textLight,
+      surface: palette.surface,
+      onSurface: palette.textPrimary,
+      error: palette.danger,
+      onError: palette.textLight,
+      brightness: brightness,
     );
 
     return ThemeData(
       useMaterial3: true,
+      brightness: brightness,
       fontFamily: 'Roboto',
       colorScheme: baseColorScheme,
-      scaffoldBackgroundColor: AppColors.background,
-      dividerColor: AppColors.border,
+      scaffoldBackgroundColor: palette.background,
+      dividerColor: palette.border,
+      extensions: [palette],
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: SnappyPageTransitionsBuilder(),
@@ -32,63 +45,65 @@ abstract final class AppTheme {
           TargetPlatform.fuchsia: SnappyPageTransitionsBuilder(),
         },
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.textPrimary,
+      appBarTheme: AppBarTheme(
+        backgroundColor: palette.surface,
+        foregroundColor: palette.textPrimary,
         elevation: 0,
         centerTitle: false,
         scrolledUnderElevation: 0,
       ),
       cardTheme: CardThemeData(
-        color: AppColors.surface,
+        color: palette.surface,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-          side: const BorderSide(color: AppColors.border),
+          side: BorderSide(color: palette.border),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.surface,
+        fillColor: palette.surface,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
           vertical: 14,
         ),
-        hintStyle: const TextStyle(
-          color: AppColors.textHint,
+        hintStyle: TextStyle(
+          color: palette.textHint,
           fontSize: 14,
           fontWeight: FontWeight.normal,
         ),
-        labelStyle: const TextStyle(
-          color: AppColors.textSecondary,
+        labelStyle: TextStyle(
+          color: palette.textSecondary,
           fontSize: 14,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          borderSide: const BorderSide(color: AppColors.inputBorder),
+          borderSide: BorderSide(color: palette.inputBorder),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          borderSide: const BorderSide(color: AppColors.border),
+          borderSide: BorderSide(color: palette.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+          borderSide: BorderSide(color: palette.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          borderSide: const BorderSide(color: AppColors.danger),
+          borderSide: BorderSide(color: palette.danger),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          borderSide: const BorderSide(color: AppColors.danger, width: 1.5),
+          borderSide: BorderSide(color: palette.danger, width: 1.5),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: AppColors.textLight,
+          backgroundColor: palette.primary,
+          foregroundColor: brightness == Brightness.dark
+              ? const Color(0xFF0F172A)
+              : palette.textLight,
           elevation: 0,
           minimumSize: const Size(0, AppSpacing.minTouchTarget),
           padding: const EdgeInsets.symmetric(
@@ -99,6 +114,7 @@ abstract final class AppTheme {
             borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           ),
           textStyle: const TextStyle(
+            fontFamily: 'Roboto',
             fontSize: 15,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.2,
@@ -107,10 +123,10 @@ abstract final class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.textPrimary,
-          backgroundColor: AppColors.surface,
+          foregroundColor: palette.textPrimary,
+          backgroundColor: palette.surface,
           elevation: 0,
-          side: const BorderSide(color: AppColors.border),
+          side: BorderSide(color: palette.border),
           minimumSize: const Size(0, AppSpacing.minTouchTarget),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.lg,
@@ -120,6 +136,7 @@ abstract final class AppTheme {
             borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           ),
           textStyle: const TextStyle(
+            fontFamily: 'Roboto',
             fontSize: 15,
             fontWeight: FontWeight.w500,
             letterSpacing: 0.2,
@@ -128,13 +145,14 @@ abstract final class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.primary,
+          foregroundColor: palette.primary,
           minimumSize: const Size(0, AppSpacing.minTouchTarget),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md,
             vertical: AppSpacing.sm,
           ),
           textStyle: const TextStyle(
+            fontFamily: 'Roboto',
             fontSize: 14,
             fontWeight: FontWeight.w500,
           ),
@@ -165,4 +183,3 @@ class SnappyPageTransitionsBuilder extends PageTransitionsBuilder {
     );
   }
 }
-

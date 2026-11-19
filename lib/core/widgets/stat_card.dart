@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_palette.dart';
 import '../theme/app_spacing.dart';
 import 'skill_chip.dart';
 
@@ -26,12 +26,14 @@ class StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: palette.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -41,12 +43,14 @@ class StatCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+              Flexible(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               if (badgeText != null)
@@ -56,13 +60,13 @@ class StatCard extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: badgeColor ?? AppColors.sidebarActive,
+                    color: badgeColor ?? palette.sidebarActive,
                     borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
                   ),
                   child: Text(
                     badgeText!,
                     style: TextStyle(
-                      color: badgeTextColor ?? AppColors.primary,
+                      color: badgeTextColor ?? palette.primary,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
@@ -73,8 +77,8 @@ class StatCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           Text(
             value,
-            style: const TextStyle(
-              color: AppColors.textPrimary,
+            style: TextStyle(
+              color: palette.textPrimary,
               fontSize: 32,
               fontWeight: FontWeight.w700,
               letterSpacing: -0.5,
@@ -91,8 +95,8 @@ class StatCard extends StatelessWidget {
           ] else if (subtitle != null) ...[
             Text(
               subtitle!,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
+              style: TextStyle(
+                color: palette.textSecondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w400,
               ),

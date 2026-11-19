@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_palette.dart';
 import '../theme/app_spacing.dart';
 
-/// Primary call-to-action button styled with the brand primary color.
+/// Primary call-to-action button styled with the adaptive primary color.
 class PrimaryButton extends StatelessWidget {
   final String text;
   final VoidCallback? onPressed;
@@ -23,13 +23,16 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final fgColor = Theme.of(context).colorScheme.onPrimary;
+
     final buttonChild = isLoading
-        ? const SizedBox(
+        ? SizedBox(
             width: 20,
             height: 20,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation<Color>(AppColors.textLight),
+              valueColor: AlwaysStoppedAnimation<Color>(fgColor),
             ),
           )
         : Row(
@@ -54,8 +57,8 @@ class PrimaryButton extends StatelessWidget {
     final button = ElevatedButton(
       onPressed: isLoading ? null : onPressed,
       style: ElevatedButton.styleFrom(
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.textLight,
+        backgroundColor: palette.primary,
+        foregroundColor: fgColor,
         minimumSize: Size(isFullWidth ? double.infinity : 0, height),
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,

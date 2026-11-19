@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_palette.dart';
 import '../theme/app_spacing.dart';
 import 'sidebar.dart';
 import 'top_bar.dart';
 
-/// Master responsive shell scaffold that manages navigation sidebar,
-/// top bar, breadcrumbs, drawer on mobile/tablet viewports, and page content.
+/// Master responsive shell scaffold managing navigation sidebar,
+/// top bar, breadcrumbs, drawer on narrow viewports, and page content.
 class AppScaffold extends StatefulWidget {
   final String currentRoute;
   final String breadcrumb;
@@ -27,17 +27,19 @@ class _AppScaffoldState extends State<AppScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isDesktop = constraints.maxWidth >= AppSpacing.desktopBreakpoint;
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: AppColors.background,
+          backgroundColor: palette.background,
           drawer: isDesktop
               ? null
               : Drawer(
-                  backgroundColor: AppColors.surface,
+                  backgroundColor: palette.surface,
                   child: SafeArea(
                     child: Sidebar(currentRoute: widget.currentRoute),
                   ),

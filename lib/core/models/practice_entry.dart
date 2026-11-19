@@ -1,3 +1,5 @@
+import 'package:equatable/equatable.dart';
+
 /// Status of a practice entry.
 enum PracticeStatus {
   inProgress('In progress'),
@@ -5,12 +7,20 @@ enum PracticeStatus {
 
   final String label;
   const PracticeStatus(this.label);
+
+  /// Resolves [PracticeStatus] from stored enum name, defaulting to [inProgress].
+  static PracticeStatus fromName(String name) {
+    for (final value in PracticeStatus.values) {
+      if (value.name == name) return value;
+    }
+    return PracticeStatus.inProgress;
+  }
 }
 
 /// Data model representing a single student practice diary entry.
-class PracticeEntry {
+class PracticeEntry extends Equatable {
   final String id;
-  final String date;
+  final DateTime date;
   final String title;
   final String description;
   final double hours;
@@ -27,9 +37,18 @@ class PracticeEntry {
     required this.status,
   });
 
+  static const _monthAbbreviations = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  /// Formats [date] as `'MMM d, yyyy'` (e.g. `'May 24, 2025'`).
+  String get formattedDate =>
+      '${_monthAbbreviations[date.month - 1]} ${date.day}, ${date.year}';
+
   PracticeEntry copyWith({
     String? id,
-    String? date,
+    DateTime? date,
     String? title,
     String? description,
     double? hours,
@@ -46,4 +65,31 @@ class PracticeEntry {
       status: status ?? this.status,
     );
   }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'date': date.toIso8601String(),
+      'title': title,
+      'description': description,
+      'hours': hours,
+      'skills': skills,
+      'status': status.name,
+    };
+  }
+
+  factory PracticeEntry.fromJson(Map<String, dynamic> json) {
+    return PracticeEntry(
+      id: json['id'] as String? ?? '',
+      date: DateTime.tryParse(json['date'] as String? ?? '') ?? DateTime.now(),
+      title: json['title'] as String? ?? '',
+      description: json['description'] as String? ?? '',
+      hours: (json['hours'] as num?)?.toDouble() ?? 0.0,
+      skills: List<String>.from(json['skills'] as List<dynamic>? ?? const []),
+      status: PracticeStatus.fromName(json['status'] as String? ?? ''),
+    );
+  }
+
+  @override
+  List<Object?> get props => [id, date, title, description, hours, skills, status];
 }
