@@ -2,10 +2,13 @@ import '../../../core/data/mock_data.dart';
 import '../../../core/models/practice_entry.dart';
 import '../../../core/services/local_storage_service.dart';
 
-/// Contract defining CRUD operations for student practice diary entries.
+/// Contract defining CRUD operations and real-time watching for student practice diary entries.
 abstract interface class EntriesRepository {
   /// Returns all persisted practice entries.
   Future<List<PracticeEntry>> getEntries();
+
+  /// Emits practice entries whenever underlying storage updates.
+  Stream<List<PracticeEntry>> watchEntries();
 
   /// Adds a new [PracticeEntry] and returns the stored instance.
   Future<PracticeEntry> addEntry(PracticeEntry entry);
@@ -34,6 +37,10 @@ class LocalEntriesRepository implements EntriesRepository {
     await _storage.saveEntries(seeded);
     return seeded;
   }
+
+  @override
+  Stream<List<PracticeEntry>> watchEntries() =>
+      Stream<List<PracticeEntry>>.fromFuture(getEntries());
 
   @override
   Future<PracticeEntry> addEntry(PracticeEntry entry) async {

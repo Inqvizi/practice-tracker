@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:typed_data';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuthException;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,7 @@ import 'package:practice_tracker/core/errors/auth_failure.dart';
 import 'package:practice_tracker/core/models/practice_entry.dart';
 import 'package:practice_tracker/core/services/analytics_service.dart';
 import 'package:practice_tracker/core/services/local_storage_service.dart';
+import 'package:practice_tracker/core/services/media_storage_repository.dart';
 import 'package:practice_tracker/core/theme/theme_cubit.dart';
 import 'package:practice_tracker/features/auth/bloc/auth_bloc.dart';
 import 'package:practice_tracker/features/auth/bloc/auth_event.dart';
@@ -19,13 +22,21 @@ import 'package:practice_tracker/features/auth/bloc/register_event.dart';
 import 'package:practice_tracker/features/auth/bloc/register_state.dart';
 import 'package:practice_tracker/features/auth/data/auth_repository.dart';
 import 'package:practice_tracker/features/auth/domain/auth_user.dart';
+import 'package:practice_tracker/features/entries/bloc/create_entry_bloc.dart';
+import 'package:practice_tracker/features/entries/bloc/create_entry_event.dart';
+import 'package:practice_tracker/features/entries/bloc/create_entry_state.dart';
 import 'package:practice_tracker/features/entries/bloc/entries_bloc.dart';
 import 'package:practice_tracker/features/entries/bloc/entries_event.dart';
 import 'package:practice_tracker/features/entries/bloc/entries_state.dart';
+import 'package:practice_tracker/features/entries/bloc/update_entry_bloc.dart';
+import 'package:practice_tracker/features/entries/bloc/update_entry_event.dart';
+import 'package:practice_tracker/features/entries/bloc/update_entry_state.dart';
 import 'package:practice_tracker/features/entries/data/entries_repository.dart';
 import 'package:practice_tracker/features/profile/bloc/profile_bloc.dart';
 import 'package:practice_tracker/features/profile/bloc/profile_event.dart';
 import 'package:practice_tracker/features/profile/bloc/profile_state.dart';
+import 'package:practice_tracker/features/profile/data/user_profile_repository.dart';
+import 'package:practice_tracker/features/profile/domain/user_profile.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// In-memory [AuthRepository] fake for deterministic BLoC and storage tests.
@@ -133,6 +144,90 @@ class FakeAuthRepository implements AuthRepository {
   }
 
   Future<void> dispose() => _controller.close();
+}
+
+/// In-memory [UserProfileRepository] fake for profile BLoC tests.
+class FakeUserProfileRepository implements UserProfileRepository {
+  final Map<String, UserProfile> store = {};
+
+  @override
+  Future<UserProfile?> getProfile(String uid) async => store[uid];
+
+  @override
+  Future<void> saveProfile(UserProfile profile) async {
+    store[profile.uid] = profile;
+  }
+
+  @override
+  Future<void> updateProfileFields(
+    String uid,
+    Map<String, dynamic> fields,
+  ) async {
+    final existing = store[uid] ??
+        UserProfile(
+          uid: uid,
+          firstName: '',
+          lastName: '',
+          email: '',
+        );
+    store[uid] = existing.copyWith(
+      academicGroup: fields['academicGroup'] as String? ?? existing.academicGroup,
+      photoUrl: fields['photoUrl'] as String? ?? existing.photoUrl,
+      notificationsEnabled:
+          fields['notificationsEnabled'] as bool? ?? existing.notificationsEnabled,
+    );
+  }
+}
+
+/// In-memory [MediaStorageRepository] fake for deterministic avatar upload tests.
+class FakeMediaStorageRepository implements MediaStorageRepository {
+  bool unconfigured;
+  bool shouldFail;
+
+  FakeMediaStorageRepository({
+    this.unconfigured = false,
+    this.shouldFail = false,
+  });
+
+  @override
+  Future<String> uploadAvatar({
+    required String uid,
+    required Uint8List bytes,
+    String fileName = 'avatar.jpg',
+  }) async {
+    if (unconfigured) {
+      throw const MediaStorageNotConfiguredException();
+    }
+    if (shouldFail) {
+      throw const MediaStorageException('Simulated upload failure');
+    }
+    return getPublicAvatarUrl('$uid/$fileName');
+  }
+
+  @override
+  String getPublicAvatarUrl(String objectPath) =>
+      'https://example.supabase.co/storage/v1/object/public/avatars/$objectPath';
+}
+
+/// Failing [EntriesRepository] stub to test error states in Create/Update BLoCs.
+class FailingEntriesRepository implements EntriesRepository {
+  @override
+  Future<List<PracticeEntry>> getEntries() async => throw Exception('offline');
+
+  @override
+  Stream<List<PracticeEntry>> watchEntries() => Stream.value(const []);
+
+  @override
+  Future<PracticeEntry> addEntry(PracticeEntry entry) async =>
+      throw Exception('Firestore write blocked');
+
+  @override
+  Future<PracticeEntry> updateEntry(PracticeEntry entry) async =>
+      throw Exception('Firestore update blocked');
+
+  @override
+  Future<void> deleteEntry(String id) async =>
+      throw Exception('Firestore delete blocked');
 }
 
 void main() {
@@ -322,15 +417,23 @@ void main() {
   });
 
   group('ProfileBloc', () {
-    test('loads user preferences and updates displayName, group, notifications, and password', () async {
+    test('loads user preferences, syncs details/notifications, and uploads avatar to cloud storage', () async {
       const user = AuthUser(
         uid: 'uid-42',
         email: 'oleksandr.firko@lpnu.ua',
         displayName: 'Oleksandr Firko',
       );
       final authRepo = FakeAuthRepository(initialUser: user);
+      final profileRepo = FakeUserProfileRepository();
+      final mediaRepo = FakeMediaStorageRepository();
       final storage = LocalStorageService();
-      final bloc = ProfileBloc(authRepo, storage, const NoopAnalyticsService());
+      final bloc = ProfileBloc(
+        authRepo,
+        profileRepo,
+        mediaRepo,
+        storage,
+        const NoopAnalyticsService(),
+      );
 
       bloc.add(const ProfileLoadRequested());
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -346,11 +449,28 @@ void main() {
       expect(bloc.state.user?.effectiveDisplayName, 'Taras Shevchenko');
       expect(bloc.state.academicGroup, 'PZ-32 · CS');
       expect(await storage.loadAcademicGroup('uid-42'), 'PZ-32 · CS');
+      expect(profileRepo.store['uid-42']?.firstName, 'Taras');
+      expect(profileRepo.store['uid-42']?.academicGroup, 'PZ-32 · CS');
+
+      bloc.add(ProfileLocalPhotoUploaded(
+        Uint8List.fromList([1, 2, 3, 4]),
+        fileName: 'avatar.png',
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(
+        bloc.state.user?.photoUrl,
+        'https://example.supabase.co/storage/v1/object/public/avatars/uid-42/avatar.png',
+      );
+      expect(
+        profileRepo.store['uid-42']?.photoUrl,
+        'https://example.supabase.co/storage/v1/object/public/avatars/uid-42/avatar.png',
+      );
 
       bloc.add(const ProfileNotificationsToggled(false));
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(bloc.state.notificationsEnabled, isFalse);
       expect(await storage.loadNotificationsEnabled('uid-42'), isFalse);
+      expect(profileRepo.store['uid-42']?.notificationsEnabled, isFalse);
 
       bloc.add(const ProfilePasswordChanged(
         currentPassword: 'oldPassword1!',
@@ -359,6 +479,36 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(bloc.state.passwordChangedCount, 1);
       expect(bloc.state.successMessage, isNotNull);
+
+      await bloc.close();
+      await authRepo.dispose();
+    });
+
+    test('falls back to local storage when cloud media storage is unconfigured', () async {
+      const user = AuthUser(
+        uid: 'uid-99',
+        email: 'student@lpnu.ua',
+        displayName: 'Test Student',
+      );
+      final authRepo = FakeAuthRepository(initialUser: user);
+      final profileRepo = FakeUserProfileRepository();
+      final mediaRepo = FakeMediaStorageRepository(unconfigured: true);
+      final storage = LocalStorageService();
+      final bloc = ProfileBloc(
+        authRepo,
+        profileRepo,
+        mediaRepo,
+        storage,
+        const NoopAnalyticsService(),
+      );
+
+      bloc.add(ProfileLocalPhotoUploaded(
+        Uint8List.fromList([10, 20, 30]),
+        fileName: 'photo.jpg',
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bloc.state.localImageBytes, isNotNull);
+      expect(bloc.state.successMessage, contains('locally'));
 
       await bloc.close();
       await authRepo.dispose();
@@ -439,6 +589,119 @@ void main() {
       expect(bloc.state.findById('entry-bloc-1'), isNull);
 
       await bloc.close();
+    });
+  });
+
+  group('CreateEntryBloc & UpdateEntryBloc', () {
+    test('CreateEntryBloc emits submitting -> success and failure on repository error', () async {
+      final storage = LocalStorageService();
+      final repo = LocalEntriesRepository(storage);
+      final createBloc = CreateEntryBloc(repo);
+
+      final entry = PracticeEntry(
+        id: 'created-1',
+        date: DateTime(2025, 6, 1),
+        title: 'Firestore CRUD Integration',
+        description: 'Implemented cloud entries repository.',
+        hours: 4.5,
+        skills: const ['Flutter', 'Firestore'],
+        status: PracticeStatus.done,
+      );
+
+      createBloc.add(CreateEntrySubmitted(entry));
+      await expectLater(
+        createBloc.stream,
+        emitsInOrder([
+          const CreateEntrySubmitting(),
+          CreateEntrySuccess(entry),
+        ]),
+      );
+      await createBloc.close();
+
+      final failingBloc = CreateEntryBloc(FailingEntriesRepository());
+      failingBloc.add(CreateEntrySubmitted(entry));
+      await expectLater(
+        failingBloc.stream,
+        emitsInOrder([
+          const CreateEntrySubmitting(),
+          isA<CreateEntryFailure>(),
+        ]),
+      );
+      await failingBloc.close();
+    });
+
+    test('UpdateEntryBloc emits submitting -> success and failure on repository error', () async {
+      final storage = LocalStorageService();
+      final repo = LocalEntriesRepository(storage);
+      final updateBloc = UpdateEntryBloc(repo);
+
+      final updated = PracticeEntry(
+        id: 'entry-1',
+        date: DateTime(2025, 6, 2),
+        title: 'Updated Cloud Entry',
+        description: 'Updated description in Firestore.',
+        hours: 6.0,
+        skills: const ['Dart', 'BLoC'],
+        status: PracticeStatus.done,
+      );
+
+      updateBloc.add(UpdateEntrySubmitted(updated));
+      await expectLater(
+        updateBloc.stream,
+        emitsInOrder([
+          const UpdateEntrySubmitting(),
+          UpdateEntrySuccess(updated),
+        ]),
+      );
+      await updateBloc.close();
+
+      final failingBloc = UpdateEntryBloc(FailingEntriesRepository());
+      failingBloc.add(UpdateEntrySubmitted(updated));
+      await expectLater(
+        failingBloc.stream,
+        emitsInOrder([
+          const UpdateEntrySubmitting(),
+          isA<UpdateEntryFailure>(),
+        ]),
+      );
+      await failingBloc.close();
+    });
+  });
+
+  group('Firestore model serialization', () {
+    test('PracticeEntry round-trips Firestore map with Timestamp', () {
+      final entry = PracticeEntry(
+        id: 'doc-123',
+        date: DateTime(2025, 5, 20, 14, 30),
+        title: 'Firestore Serialization',
+        description: 'Testing Timestamp conversion.',
+        hours: 3.0,
+        skills: const ['Firebase', 'Dart'],
+        status: PracticeStatus.inProgress,
+      );
+
+      final payload = entry.toFirestore();
+      expect(payload['date'], isA<Timestamp>());
+      expect(payload['title'], 'Firestore Serialization');
+
+      final restored = PracticeEntry.fromFirestore(payload, 'doc-123');
+      expect(restored, equals(entry));
+    });
+
+    test('UserProfile round-trips Firestore map', () {
+      const profile = UserProfile(
+        uid: 'user-77',
+        firstName: 'Oleksandr',
+        lastName: 'Firko',
+        email: 'oleksandr@lpnu.ua',
+        academicGroup: 'PZ-32 · Software Engineering',
+        photoUrl: 'https://example.com/avatar.png',
+        notificationsEnabled: false,
+      );
+
+      final payload = profile.toFirestore();
+      final restored = UserProfile.fromFirestore(payload, 'user-77');
+      expect(restored, equals(profile));
     });
   });
 }

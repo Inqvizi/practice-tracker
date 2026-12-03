@@ -116,7 +116,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (picked != null) {
         final bytes = await picked.readAsBytes();
         if (context.mounted) {
-          context.read<ProfileBloc>().add(ProfileLocalPhotoUploaded(bytes));
+          context.read<ProfileBloc>().add(
+                ProfileLocalPhotoUploaded(bytes, fileName: picked.name),
+              );
         }
         if (dialogContext.mounted) {
           Navigator.of(dialogContext).pop();

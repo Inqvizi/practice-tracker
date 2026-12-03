@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
 /// Status of a practice entry.
@@ -87,6 +88,42 @@ class PracticeEntry extends Equatable {
       hours: (json['hours'] as num?)?.toDouble() ?? 0.0,
       skills: List<String>.from(json['skills'] as List<dynamic>? ?? const []),
       status: PracticeStatus.fromName(json['status'] as String? ?? ''),
+    );
+  }
+
+  /// Serializes this entry into a Cloud Firestore document payload.
+  Map<String, dynamic> toFirestore() {
+    return {
+      'date': Timestamp.fromDate(date),
+      'title': title,
+      'description': description,
+      'hours': hours,
+      'skills': skills,
+      'status': status.name,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+  }
+
+  /// Creates a [PracticeEntry] from a Cloud Firestore document [data] map and [id].
+  factory PracticeEntry.fromFirestore(Map<String, dynamic> data, String id) {
+    final rawDate = data['date'];
+    DateTime parsedDate;
+    if (rawDate is Timestamp) {
+      parsedDate = rawDate.toDate();
+    } else if (rawDate is String) {
+      parsedDate = DateTime.tryParse(rawDate) ?? DateTime.now();
+    } else {
+      parsedDate = DateTime.now();
+    }
+
+    return PracticeEntry(
+      id: id,
+      date: parsedDate,
+      title: data['title'] as String? ?? '',
+      description: data['description'] as String? ?? '',
+      hours: (data['hours'] as num?)?.toDouble() ?? 0.0,
+      skills: List<String>.from(data['skills'] as List<dynamic>? ?? const []),
+      status: PracticeStatus.fromName(data['status'] as String? ?? ''),
     );
   }
 

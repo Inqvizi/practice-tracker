@@ -5,6 +5,7 @@ import 'core/constants/app_routes.dart';
 import 'core/models/practice_entry.dart';
 import 'core/services/analytics_service.dart';
 import 'core/services/local_storage_service.dart';
+import 'core/services/media_storage_repository.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_cubit.dart';
 import 'features/auth/auth_gate.dart';
@@ -18,11 +19,13 @@ import 'features/dashboard/dashboard_screen.dart';
 import 'features/entries/bloc/entries_bloc.dart';
 import 'features/entries/bloc/entries_event.dart';
 import 'features/entries/data/entries_repository.dart';
+import 'features/entries/data/firestore_entries_repository.dart';
 import 'features/entries/entries_screen.dart';
 import 'features/entries/entry_detail_screen.dart';
 import 'features/entries/entry_form_screen.dart';
 import 'features/profile/bloc/profile_bloc.dart';
 import 'features/profile/bloc/profile_event.dart';
+import 'features/profile/data/user_profile_repository.dart';
 import 'features/profile/profile_screen.dart';
 
 /// Main application widget registering repositories, BLoCs, adaptive themes,
@@ -30,6 +33,8 @@ import 'features/profile/profile_screen.dart';
 class PracticeTrackerApp extends StatefulWidget {
   final AuthRepository? authRepository;
   final EntriesRepository? entriesRepository;
+  final UserProfileRepository? userProfileRepository;
+  final MediaStorageRepository? mediaStorageRepository;
   final LocalStorageService? localStorageService;
   final AnalyticsService? analyticsService;
   final List<NavigatorObserver>? navigatorObservers;
@@ -38,6 +43,8 @@ class PracticeTrackerApp extends StatefulWidget {
     super.key,
     this.authRepository,
     this.entriesRepository,
+    this.userProfileRepository,
+    this.mediaStorageRepository,
     this.localStorageService,
     this.analyticsService,
     this.navigatorObservers,
@@ -52,6 +59,8 @@ class _PracticeTrackerAppState extends State<PracticeTrackerApp> {
   late final LocalStorageService _localStorage;
   late final AuthRepository _authRepository;
   late final EntriesRepository _entriesRepository;
+  late final UserProfileRepository _userProfileRepository;
+  late final MediaStorageRepository _mediaStorageRepository;
   late final AnalyticsService _analyticsService;
   late final List<NavigatorObserver> _navigatorObservers;
 
@@ -60,8 +69,12 @@ class _PracticeTrackerAppState extends State<PracticeTrackerApp> {
     super.initState();
     _localStorage = widget.localStorageService ?? LocalStorageService();
     _authRepository = widget.authRepository ?? FirebaseAuthRepository();
-    _entriesRepository =
-        widget.entriesRepository ?? LocalEntriesRepository(_localStorage);
+    _entriesRepository = widget.entriesRepository ??
+        FirestoreEntriesRepository(localCache: _localStorage);
+    _userProfileRepository = widget.userProfileRepository ??
+        FirestoreUserProfileRepository(localCache: _localStorage);
+    _mediaStorageRepository =
+        widget.mediaStorageRepository ?? SupabaseMediaStorageRepository();
     _analyticsService = widget.analyticsService ?? FirebaseAnalyticsService();
     _navigatorObservers = widget.navigatorObservers ??
         [
@@ -123,6 +136,12 @@ class _PracticeTrackerAppState extends State<PracticeTrackerApp> {
         RepositoryProvider<LocalStorageService>.value(value: _localStorage),
         RepositoryProvider<AuthRepository>.value(value: _authRepository),
         RepositoryProvider<EntriesRepository>.value(value: _entriesRepository),
+        RepositoryProvider<UserProfileRepository>.value(
+          value: _userProfileRepository,
+        ),
+        RepositoryProvider<MediaStorageRepository>.value(
+          value: _mediaStorageRepository,
+        ),
         RepositoryProvider<AnalyticsService>.value(value: _analyticsService),
       ],
       child: MultiBlocProvider(
@@ -141,6 +160,8 @@ class _PracticeTrackerAppState extends State<PracticeTrackerApp> {
           BlocProvider<ProfileBloc>(
             create: (_) => ProfileBloc(
               _authRepository,
+              _userProfileRepository,
+              _mediaStorageRepository,
               _localStorage,
               _analyticsService,
             )..add(const ProfileLoadRequested()),
@@ -150,6 +171,7 @@ class _PracticeTrackerAppState extends State<PracticeTrackerApp> {
           listener: (context, authState) {
             if (authState is AuthAuthenticated) {
               context.read<ProfileBloc>().add(const ProfileLoadRequested());
+              context.read<EntriesBloc>().add(const EntriesLoadRequested());
             } else if (authState is AuthUnauthenticated) {
               _navigatorKey.currentState?.pushNamedAndRemoveUntil(
                 '/',

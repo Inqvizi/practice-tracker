@@ -15,6 +15,7 @@ import 'bloc/register_bloc.dart';
 import 'bloc/register_event.dart';
 import 'bloc/register_state.dart';
 import 'data/auth_repository.dart';
+import '../profile/data/user_profile_repository.dart';
 
 /// Screen FR-1: Student registration screen powered by [RegisterBloc].
 class RegisterScreen extends StatefulWidget {
@@ -60,6 +61,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       create: (ctx) => RegisterBloc(
         ctx.read<AuthRepository>(),
         ctx.read<AnalyticsService>(),
+        profileRepository: ctx.read<UserProfileRepository>(),
       ),
       child: BlocConsumer<RegisterBloc, RegisterState>(
         listener: (context, state) {

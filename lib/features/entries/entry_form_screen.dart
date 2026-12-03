@@ -9,11 +9,18 @@ import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/section_label.dart';
 import '../../core/widgets/skill_chip.dart';
+import 'bloc/create_entry_bloc.dart';
+import 'bloc/create_entry_event.dart';
+import 'bloc/create_entry_state.dart';
 import 'bloc/entries_bloc.dart';
 import 'bloc/entries_event.dart';
+import 'bloc/update_entry_bloc.dart';
+import 'bloc/update_entry_event.dart';
+import 'bloc/update_entry_state.dart';
+import 'data/entries_repository.dart';
 
 /// Screen FR-5 Create/Update: Interactive editor form for practice diary entries.
-/// Persists creations and updates via [EntriesBloc] into [LocalStorageService].
+/// Delegates creation to [CreateEntryBloc] and updates to [UpdateEntryBloc].
 class EntryFormScreen extends StatefulWidget {
   final PracticeEntry? initialEntry;
 
@@ -129,13 +136,12 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
     });
   }
 
-  void _saveEntry() {
+  void _saveEntry(BuildContext blocContext) {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final parsedHours = double.parse(_hoursController.text.trim());
     final entry = PracticeEntry(
-      id: widget.initialEntry?.id ??
-          'entry-${DateTime.now().millisecondsSinceEpoch}',
+      id: widget.initialEntry?.id ?? '',
       date: _selectedDate,
       title: _titleController.text.trim(),
       description: _descriptionController.text.trim(),
@@ -144,188 +150,323 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
       status: _status,
     );
 
-    final bloc = context.read<EntriesBloc>();
     if (_isEditing) {
-      bloc.add(EntryUpdated(entry));
+      blocContext.read<UpdateEntryBloc>().add(UpdateEntrySubmitted(entry));
     } else {
-      bloc.add(EntryAdded(entry));
+      blocContext.read<CreateEntryBloc>().add(CreateEntrySubmitted(entry));
     }
-
-    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
 
-    return AppScaffold(
-      currentRoute: AppRoutes.entryForm,
-      breadcrumb: _isEditing
-          ? 'Workspace > Practice Entries > Edit entry'
-          : 'Workspace > Practice Entries > New entry',
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isDesktop = constraints.maxWidth >= AppSpacing.desktopBreakpoint;
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider<CreateEntryBloc>(
+          create: (ctx) => CreateEntryBloc(ctx.read<EntriesRepository>()),
+        ),
+        BlocProvider<UpdateEntryBloc>(
+          create: (ctx) => UpdateEntryBloc(ctx.read<EntriesRepository>()),
+        ),
+      ],
+      child: Builder(
+        builder: (blocContext) {
+          return MultiBlocListener(
+            listeners: [
+              BlocListener<CreateEntryBloc, CreateEntryState>(
+                listener: (context, state) {
+                  if (state is CreateEntrySuccess) {
+                    context.read<EntriesBloc>().add(const EntriesLoadRequested());
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: const Text(
+                          'Practice entry saved to Cloud Firestore.',
+                        ),
+                        backgroundColor: palette.primary,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                    Navigator.of(context).pop();
+                  } else if (state is CreateEntryFailure) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(state.message),
+                        backgroundColor: palette.danger,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                },
+              ),
+              BlocListener<UpdateEntryBloc, UpdateEntryState>(
+                listener: (context, state) {
+                  if (state is UpdateEntrySuccess) {
+                    context.read<EntriesBloc>().add(const EntriesLoadRequested());
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: const Text(
+                          'Practice entry updated in Cloud Firestore.',
+                        ),
+                        backgroundColor: palette.primary,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                    Navigator.of(context).pop();
+                  } else if (state is UpdateEntryFailure) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(state.message),
+                        backgroundColor: palette.danger,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
+            child: BlocBuilder<CreateEntryBloc, CreateEntryState>(
+              builder: (context, createState) {
+                return BlocBuilder<UpdateEntryBloc, UpdateEntryState>(
+                  builder: (context, updateState) {
+                    final isSubmitting = createState is CreateEntrySubmitting ||
+                        updateState is UpdateEntrySubmitting;
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xl,
-              vertical: AppSpacing.lg,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1000),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Back Button & Status Badge
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          TextButton.icon(
-                            onPressed: () => Navigator.of(context).pop(),
-                            icon: Icon(
-                              Icons.arrow_back_ios_new_rounded,
-                              size: 14,
-                              color: palette.primary,
+                    return AppScaffold(
+                      currentRoute: AppRoutes.entryForm,
+                      breadcrumb: _isEditing
+                          ? 'Workspace > Practice Entries > Edit entry'
+                          : 'Workspace > Practice Entries > New entry',
+                      body: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isDesktop = constraints.maxWidth >=
+                              AppSpacing.desktopBreakpoint;
+
+                          return SingleChildScrollView(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.xl,
+                              vertical: AppSpacing.lg,
                             ),
-                            label: Text(
-                              'Back to entries',
-                              style: TextStyle(
-                                color: palette.primary,
-                                fontWeight: FontWeight.w600,
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 1000),
+                                child: Form(
+                                  key: _formKey,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      // Back Button & Status Badge
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          TextButton.icon(
+                                            onPressed: isSubmitting
+                                                ? null
+                                                : () => Navigator.of(context)
+                                                    .pop(),
+                                            icon: Icon(
+                                              Icons.arrow_back_ios_new_rounded,
+                                              size: 14,
+                                              color: palette.primary,
+                                            ),
+                                            label: Text(
+                                              'Back to entries',
+                                              style: TextStyle(
+                                                color: palette.primary,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: AppSpacing.sm + 2,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: palette.surfaceMuted,
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                AppSpacing.radiusXl,
+                                              ),
+                                              border: Border.all(
+                                                color: palette.border,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.cloud_done_outlined,
+                                                  size: 14,
+                                                  color: palette.success,
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  _isEditing
+                                                      ? 'Editing record'
+                                                      : 'Cloud Firestore sync',
+                                                  style: TextStyle(
+                                                    color:
+                                                        palette.textSecondary,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: AppSpacing.md),
+
+                                      SectionLabel(
+                                        _isEditing
+                                            ? 'Update practice log'
+                                            : 'New practice log',
+                                      ),
+                                      const SizedBox(
+                                          height: AppSpacing.xs + 2),
+                                      Text(
+                                        _isEditing
+                                            ? 'Edit practice entry'
+                                            : 'Add practice entry',
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontSize: 28,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: -0.4,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Fields marked with an asterisk are required.',
+                                        style: TextStyle(
+                                          color: palette.textSecondary,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      const SizedBox(height: AppSpacing.lg),
+
+                                      // Form Content Card
+                                      Container(
+                                        padding:
+                                            const EdgeInsets.all(AppSpacing.xl),
+                                        decoration: BoxDecoration(
+                                          color: palette.surface,
+                                          borderRadius: BorderRadius.circular(
+                                            AppSpacing.radiusLg,
+                                          ),
+                                          border: Border.all(
+                                            color: palette.border,
+                                          ),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            if (isDesktop)
+                                              Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Expanded(
+                                                    flex: 5,
+                                                    child:
+                                                        _buildLogDetailsColumn(
+                                                      context,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(
+                                                    width: AppSpacing.xxl,
+                                                  ),
+                                                  Expanded(
+                                                    flex: 6,
+                                                    child:
+                                                        _buildActivityColumn(
+                                                      context,
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            else ...[
+                                              _buildLogDetailsColumn(context),
+                                              const SizedBox(
+                                                height: AppSpacing.xl,
+                                              ),
+                                              const Divider(height: 1),
+                                              const SizedBox(
+                                                height: AppSpacing.xl,
+                                              ),
+                                              _buildActivityColumn(context),
+                                            ],
+
+                                            const SizedBox(
+                                              height: AppSpacing.lg,
+                                            ),
+                                            const Divider(height: 1),
+                                            const SizedBox(
+                                              height: AppSpacing.md,
+                                            ),
+
+                                            // Footer Actions
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.end,
+                                              children: [
+                                                TextButton(
+                                                  onPressed: isSubmitting
+                                                      ? null
+                                                      : () =>
+                                                          Navigator.of(context)
+                                                              .pop(),
+                                                  child: Text(
+                                                    'Cancel',
+                                                    style: TextStyle(
+                                                      color:
+                                                          palette.textSecondary,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(
+                                                  width: AppSpacing.md,
+                                                ),
+                                                PrimaryButton(
+                                                  text: _isEditing
+                                                      ? 'Update entry'
+                                                      : 'Save entry',
+                                                  isFullWidth: false,
+                                                  isLoading: isSubmitting,
+                                                  icon: const Icon(
+                                                    Icons.check_rounded,
+                                                    size: 18,
+                                                  ),
+                                                  onPressed: isSubmitting
+                                                      ? null
+                                                      : () => _saveEntry(
+                                                          blocContext),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.sm + 2,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: palette.surfaceMuted,
-                              borderRadius:
-                                  BorderRadius.circular(AppSpacing.radiusXl),
-                              border: Border.all(color: palette.border),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.save_outlined,
-                                  size: 14,
-                                  color: palette.success,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  _isEditing ? 'Editing record' : 'Local storage ready',
-                                  style: TextStyle(
-                                    color: palette.textSecondary,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
-                      const SizedBox(height: AppSpacing.md),
-
-                      SectionLabel(
-                        _isEditing ? 'Update practice log' : 'New practice log',
-                      ),
-                      const SizedBox(height: AppSpacing.xs + 2),
-                      Text(
-                        _isEditing ? 'Edit practice entry' : 'Add practice entry',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.4,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Fields marked with an asterisk are required.',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-
-                      // Form Content Card
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.xl),
-                        decoration: BoxDecoration(
-                          color: palette.surface,
-                          borderRadius:
-                              BorderRadius.circular(AppSpacing.radiusLg),
-                          border: Border.all(color: palette.border),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (isDesktop)
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                      flex: 5,
-                                      child: _buildLogDetailsColumn(context)),
-                                  const SizedBox(width: AppSpacing.xxl),
-                                  Expanded(
-                                      flex: 6,
-                                      child: _buildActivityColumn(context)),
-                                ],
-                              )
-                            else ...[
-                              _buildLogDetailsColumn(context),
-                              const SizedBox(height: AppSpacing.xl),
-                              const Divider(height: 1),
-                              const SizedBox(height: AppSpacing.xl),
-                              _buildActivityColumn(context),
-                            ],
-
-                            const SizedBox(height: AppSpacing.lg),
-                            const Divider(height: 1),
-                            const SizedBox(height: AppSpacing.md),
-
-                            // Footer Actions
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                TextButton(
-                                  onPressed: () => Navigator.of(context).pop(),
-                                  child: Text(
-                                    'Cancel',
-                                    style: TextStyle(
-                                      color: palette.textSecondary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.md),
-                                PrimaryButton(
-                                  text: _isEditing
-                                      ? 'Update entry'
-                                      : 'Save entry',
-                                  isFullWidth: false,
-                                  icon: const Icon(Icons.check_rounded, size: 18),
-                                  onPressed: _saveEntry,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+                    );
+                  },
+                );
+              },
             ),
           );
         },

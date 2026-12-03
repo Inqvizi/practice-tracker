@@ -40,14 +40,18 @@ final class ProfilePhotoUrlUpdated extends ProfileEvent {
   List<Object?> get props => [url];
 }
 
-/// Saves locally picked image bytes to browser storage for the current user.
+/// Uploads locally picked image bytes to cloud storage (or falls back locally if unconfigured).
 final class ProfileLocalPhotoUploaded extends ProfileEvent {
   final Uint8List bytes;
+  final String fileName;
 
-  const ProfileLocalPhotoUploaded(this.bytes);
+  const ProfileLocalPhotoUploaded(
+    this.bytes, {
+    this.fileName = 'avatar.jpg',
+  });
 
   @override
-  List<Object?> get props => [bytes];
+  List<Object?> get props => [bytes, fileName];
 }
 
 /// Changes password via [AuthRepository] (with reauthentication when required).

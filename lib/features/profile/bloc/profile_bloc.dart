@@ -4,19 +4,29 @@ import '../../../core/errors/auth_failure.dart';
 import '../../../core/services/analytics_service.dart';
 import '../../../core/services/avatar_service.dart';
 import '../../../core/services/local_storage_service.dart';
+import '../../../core/services/media_storage_repository.dart';
 import '../../auth/data/auth_repository.dart';
+import '../data/user_profile_repository.dart';
+import '../domain/user_profile.dart';
 import 'profile_event.dart';
 import 'profile_state.dart';
 
-/// BLoC managing student profile loading, updates, avatar changes,
-/// password changes, and persisted local preferences.
+/// BLoC managing student profile loading, updates, cloud avatar uploads,
+/// password changes, and synchronized Firestore + local preferences.
 class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
   final AuthRepository _authRepository;
+  final UserProfileRepository _profileRepository;
+  final MediaStorageRepository _mediaStorage;
   final LocalStorageService _storage;
   final AnalyticsService _analytics;
 
-  ProfileBloc(this._authRepository, this._storage, this._analytics)
-      : super(const ProfileState()) {
+  ProfileBloc(
+    this._authRepository,
+    this._profileRepository,
+    this._mediaStorage,
+    this._storage,
+    this._analytics,
+  ) : super(const ProfileState()) {
     on<ProfileLoadRequested>(_onLoadRequested);
     on<ProfileDetailsUpdated>(_onDetailsUpdated);
     on<ProfilePhotoUrlUpdated>(_onPhotoUrlUpdated);
@@ -45,17 +55,23 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       return;
     }
 
+    final remoteProfile = await _profileRepository.getProfile(user.uid);
     final savedGroup = await _storage.loadAcademicGroup(user.uid);
-    final notifications = await _storage.loadNotificationsEnabled(user.uid);
+    final resolvedGroup =
+        (remoteProfile != null && remoteProfile.academicGroup.isNotEmpty)
+            ? remoteProfile.academicGroup
+            : ((savedGroup != null && savedGroup.isNotEmpty)
+                ? savedGroup
+                : MockData.defaultAcademicGroup);
+    final notifications = remoteProfile?.notificationsEnabled ??
+        await _storage.loadNotificationsEnabled(user.uid);
     final localBytes = await AvatarService.getLocalAvatar(user.uid);
 
     emit(
       state.copyWith(
         status: ProfileStatus.ready,
         user: user,
-        academicGroup: (savedGroup != null && savedGroup.isNotEmpty)
-            ? savedGroup
-            : MockData.defaultAcademicGroup,
+        academicGroup: resolvedGroup,
         notificationsEnabled: notifications,
         localImageBytes: localBytes,
         clearLocalImage: localBytes == null,
@@ -84,6 +100,17 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           : MockData.defaultAcademicGroup;
       if (resolvedUser != null) {
         await _storage.saveAcademicGroup(resolvedUser.uid, groupText);
+        await _profileRepository.saveProfile(
+          UserProfile(
+            uid: resolvedUser.uid,
+            firstName: event.firstName.trim(),
+            lastName: event.lastName.trim(),
+            email: resolvedUser.email,
+            academicGroup: groupText,
+            photoUrl: resolvedUser.photoUrl,
+            notificationsEnabled: state.notificationsEnabled,
+          ),
+        );
       }
       await _analytics.logEvent('profile_updated');
 
@@ -92,7 +119,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           status: ProfileStatus.ready,
           user: resolvedUser,
           academicGroup: groupText,
-          successMessage: 'Profile details updated successfully.',
+          successMessage: 'Profile details synced with Cloud Firestore.',
         ),
       );
     } on AuthFailure catch (e) {
@@ -127,6 +154,10 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       final resolvedUser = updatedUser ?? _authRepository.currentUser;
       if (resolvedUser != null) {
         await AvatarService.clearLocalAvatar(resolvedUser.uid);
+        await _profileRepository.updateProfileFields(
+          resolvedUser.uid,
+          {'photoUrl': event.url},
+        );
       }
       await _analytics.logEvent('profile_photo_changed');
 
@@ -165,18 +196,63 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         clearMessages: true,
       ),
     );
+    final uid = _authRepository.currentUser?.uid ?? state.user?.uid;
+    if (uid == null) {
+      emit(
+        state.copyWith(
+          status: ProfileStatus.ready,
+          errorMessage: 'User is not authenticated.',
+        ),
+      );
+      return;
+    }
+
     try {
-      final uid = _authRepository.currentUser?.uid ?? state.user?.uid;
-      if (uid != null) {
-        await AvatarService.saveLocalAvatar(uid, event.bytes);
-      }
+      final publicUrl = await _mediaStorage.uploadAvatar(
+        uid: uid,
+        bytes: event.bytes,
+        fileName: event.fileName,
+      );
+      final updatedUser = await _authRepository.updatePhotoUrl(publicUrl);
+      final resolvedUser = updatedUser ?? _authRepository.currentUser;
+      await AvatarService.clearLocalAvatar(uid);
+      await _profileRepository.updateProfileFields(
+        uid,
+        {'photoUrl': publicUrl},
+      );
       await _analytics.logEvent('profile_photo_changed');
 
       emit(
         state.copyWith(
           status: ProfileStatus.ready,
+          user: resolvedUser,
+          clearLocalImage: true,
+          successMessage: 'Profile photo uploaded to cloud storage!',
+        ),
+      );
+    } on MediaStorageNotConfiguredException {
+      await AvatarService.saveLocalAvatar(uid, event.bytes);
+      await _analytics.logEvent('profile_photo_changed');
+      emit(
+        state.copyWith(
+          status: ProfileStatus.ready,
           localImageBytes: event.bytes,
-          successMessage: 'Profile photo uploaded successfully!',
+          successMessage:
+              'Photo saved locally (configure Supabase Storage for cloud upload).',
+        ),
+      );
+    } on MediaStorageException catch (e) {
+      emit(
+        state.copyWith(
+          status: ProfileStatus.ready,
+          errorMessage: e.message,
+        ),
+      );
+    } on AuthFailure catch (e) {
+      emit(
+        state.copyWith(
+          status: ProfileStatus.ready,
+          errorMessage: e.message,
         ),
       );
     } catch (e) {
@@ -238,6 +314,14 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     emit(state.copyWith(notificationsEnabled: event.enabled, clearMessages: true));
     if (uid != null) {
       await _storage.saveNotificationsEnabled(uid, event.enabled);
+      try {
+        await _profileRepository.updateProfileFields(
+          uid,
+          {'notificationsEnabled': event.enabled},
+        );
+      } catch (_) {
+        // Local cache preserves toggle state if cloud write is unavailable.
+      }
     }
   }
 
