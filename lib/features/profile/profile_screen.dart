@@ -10,6 +10,7 @@ import '../../core/theme/theme_cubit.dart';
 import '../../core/validators/validators.dart';
 import '../../core/widgets/app_scaffold.dart';
 import '../../core/widgets/app_text_field.dart';
+import '../../core/widgets/environment_badge.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/section_label.dart';
 import '../../core/widgets/user_avatar.dart';
@@ -710,6 +711,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ProfileState state,
   ) {
     final palette = context.palette;
+    final config = resolveAppConfig(context);
 
     return Material(
       color: palette.surface,
@@ -978,18 +980,68 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
 
-          // Section 4: Sentry Diagnostics (Visible in Debug Mode)
-          if (kDebugMode) ...[
+          // Section 4: Environment & Sentry Diagnostics (Visible in DEV or Debug Mode)
+          if (config.showEnvBanner || kDebugMode) ...[
             const SizedBox(height: AppSpacing.xl),
             const Divider(height: 1),
             const SizedBox(height: AppSpacing.lg),
-            SectionLabel('Diagnostics & Sentry', color: palette.danger),
+            SectionLabel(
+              'Environment & Sentry Diagnostics',
+              color: palette.danger,
+            ),
             const SizedBox(height: AppSpacing.sm),
             Text(
               'Test real-time error tracking and telemetry integration with Sentry on Flutter Web.',
               style: TextStyle(
                 fontSize: 13,
                 color: palette.textSecondary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: palette.background,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                border: Border.all(color: palette.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Environment: ${config.envName}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'App Title: ${config.appTitle}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Sentry Environment: ${config.sentryEnvironment}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Logging: ${config.enableLogging ? 'Enabled' : 'Disabled'}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: AppSpacing.md),

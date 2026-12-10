@@ -1,6 +1,7 @@
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'core/config/app_config.dart';
 import 'core/constants/app_routes.dart';
 import 'core/models/practice_entry.dart';
 import 'core/services/analytics_service.dart';
@@ -31,6 +32,7 @@ import 'features/profile/profile_screen.dart';
 /// Main application widget registering repositories, BLoCs, adaptive themes,
 /// named routes, and Firebase Analytics navigation observation.
 class PracticeTrackerApp extends StatefulWidget {
+  final AppConfig? config;
   final AuthRepository? authRepository;
   final EntriesRepository? entriesRepository;
   final UserProfileRepository? userProfileRepository;
@@ -41,6 +43,7 @@ class PracticeTrackerApp extends StatefulWidget {
 
   const PracticeTrackerApp({
     super.key,
+    this.config,
     this.authRepository,
     this.entriesRepository,
     this.userProfileRepository,
@@ -56,6 +59,7 @@ class PracticeTrackerApp extends StatefulWidget {
 
 class _PracticeTrackerAppState extends State<PracticeTrackerApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
+  late final AppConfig _config;
   late final LocalStorageService _localStorage;
   late final AuthRepository _authRepository;
   late final EntriesRepository _entriesRepository;
@@ -67,6 +71,7 @@ class _PracticeTrackerAppState extends State<PracticeTrackerApp> {
   @override
   void initState() {
     super.initState();
+    _config = widget.config ?? AppConfig.current;
     _localStorage = widget.localStorageService ?? LocalStorageService();
     _authRepository = widget.authRepository ?? FirebaseAuthRepository();
     _entriesRepository = widget.entriesRepository ??
@@ -133,6 +138,7 @@ class _PracticeTrackerAppState extends State<PracticeTrackerApp> {
   Widget build(BuildContext context) {
     return MultiRepositoryProvider(
       providers: [
+        RepositoryProvider<AppConfig>.value(value: _config),
         RepositoryProvider<LocalStorageService>.value(value: _localStorage),
         RepositoryProvider<AuthRepository>.value(value: _authRepository),
         RepositoryProvider<EntriesRepository>.value(value: _entriesRepository),
@@ -183,7 +189,7 @@ class _PracticeTrackerAppState extends State<PracticeTrackerApp> {
             builder: (context, themeMode) {
               return MaterialApp(
                 navigatorKey: _navigatorKey,
-                title: 'Practice Tracker',
+                title: _config.appTitle,
                 debugShowCheckedModeBanner: false,
                 theme: AppTheme.lightTheme,
                 darkTheme: AppTheme.darkTheme,
@@ -191,6 +197,24 @@ class _PracticeTrackerAppState extends State<PracticeTrackerApp> {
                 home: const AuthGate(),
                 navigatorObservers: _navigatorObservers,
                 onGenerateRoute: _onGenerateRoute,
+                builder: (context, child) {
+                  final content = child ?? const SizedBox.shrink();
+                  if (!_config.showEnvBanner) {
+                    return content;
+                  }
+                  return Banner(
+                    message: _config.badgeLabel,
+                    location: BannerLocation.topEnd,
+                    color: const Color(0xFFD97706),
+                    textStyle: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 11,
+                      letterSpacing: 1.0,
+                      color: Colors.white,
+                    ),
+                    child: content,
+                  );
+                },
               );
             },
           ),

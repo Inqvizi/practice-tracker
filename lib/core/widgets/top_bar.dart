@@ -8,6 +8,7 @@ import '../constants/app_routes.dart';
 import '../theme/app_palette.dart';
 import '../theme/app_spacing.dart';
 import '../theme/theme_cubit.dart';
+import 'environment_badge.dart';
 import 'search_dialog.dart';
 import 'user_avatar.dart';
 
@@ -26,6 +27,7 @@ class TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final config = resolveAppConfig(context);
 
     return BlocBuilder<AuthBloc, AuthState>(
       builder: (context, authState) {
@@ -89,6 +91,11 @@ class TopBar extends StatelessWidget {
                   ),
                 ),
               ),
+
+              if (config.showEnvBanner) ...[
+                EnvironmentBadge(config: config),
+                const SizedBox(width: AppSpacing.sm),
+              ],
 
               // Search Field (desktop/tablet)
               if (MediaQuery.of(context).size.width >= 600) ...[

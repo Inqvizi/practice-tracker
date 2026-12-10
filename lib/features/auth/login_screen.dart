@@ -7,6 +7,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/validators/validators.dart';
 import '../../core/widgets/app_logo.dart';
 import '../../core/widgets/app_text_field.dart';
+import '../../core/widgets/environment_badge.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/section_label.dart';
 import 'bloc/login_bloc.dart';
@@ -56,6 +57,7 @@ class _LoginScreenState extends State<LoginScreen> {
         builder: (blocContext) {
           final palette = blocContext.palette;
           final isDark = Theme.of(blocContext).brightness == Brightness.dark;
+          final config = resolveAppConfig(blocContext);
 
           return BlocConsumer<LoginBloc, LoginState>(
             listener: (context, state) {
@@ -106,6 +108,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           children: [
                             // App Logo
                             const AppLogo(iconSize: 42, fontSize: 22),
+                            if (config.showEnvBanner) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              EnvironmentBadge(config: config, detailed: true),
+                            ],
                             const SizedBox(height: AppSpacing.xl),
 
                             // Login Card

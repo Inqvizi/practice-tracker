@@ -1,0 +1,7 @@
+{
+  "APP_ENV": "development",
+  "APP_TITLE": "Practice Tracker [DEV]",
+  "SHOW_ENV_BANNER": true,
+  "ENABLE_LOGGING": true,
+  "SENTRY_ENVIRONMENT": "dev"
+}

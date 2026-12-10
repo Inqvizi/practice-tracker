@@ -1,0 +1,7 @@
+{
+  "APP_ENV": "production",
+  "APP_TITLE": "Practice Tracker",
+  "SHOW_ENV_BANNER": false,
+  "ENABLE_LOGGING": false,
+  "SENTRY_ENVIRONMENT": "prod"
+}
