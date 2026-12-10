@@ -36,7 +36,7 @@ jobs:
       target_env: ${{ steps.resolve_env.outputs.target_env }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Resolve target environment
         id: resolve_env
@@ -48,6 +48,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.47.7'
           channel: stable
           cache: true
 
@@ -67,7 +68,7 @@ jobs:
         run: flutter build web --release -t "lib/main_${{ steps.resolve_env.outputs.target_env }}.dart" --dart-define-from-file="env/${{ steps.resolve_env.outputs.target_env }}.json"
 
       - name: Upload web build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: practice-tracker-web-${{ steps.resolve_env.outputs.target_env }}
           path: build/web
@@ -80,7 +81,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Check Firebase service account secret
         id: check_secret
@@ -97,7 +98,7 @@ jobs:
 
       - name: Download web build artifact
         if: steps.check_secret.outputs.has_secret == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: practice-tracker-web-${{ needs.verify_and_build.outputs.target_env }}
           path: build/web
