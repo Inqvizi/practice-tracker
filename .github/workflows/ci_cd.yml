@@ -1,0 +1,112 @@
+# Firebase Hosting Deployment Secret Setup:
+# Configure the repository secret `FIREBASE_SERVICE_ACCOUNT_PRACTICE_TRACKER_28A25`
+# before expecting automatic deploys in `deploy_hosting`:
+#   1. Run `firebase init hosting:github` locally (creates the service account and uploads the secret), OR
+#   2. Create a Google Cloud Service Account JSON key with Firebase Hosting Admin permissions and add it in
+#      GitHub Repository -> Settings -> Secrets and variables -> Actions -> New repository secret.
+
+name: Flutter Web CI/CD
+
+on:
+  push:
+    branches: [main, lab7-ci-cd]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target build configuration (dev or prod)'
+        required: true
+        default: 'prod'
+        type: choice
+        options: ['prod', 'dev']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verify_and_build:
+    name: Verify, Test & Build Web
+    runs-on: ubuntu-latest
+    outputs:
+      target_env: ${{ steps.resolve_env.outputs.target_env }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve target environment
+        id: resolve_env
+        shell: bash
+        run: |
+          TARGET_ENV="${{ inputs.environment || 'prod' }}"
+          echo "target_env=$TARGET_ENV" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Print Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Build Flutter Web (${{ steps.resolve_env.outputs.target_env }})
+        run: flutter build web --release -t "lib/main_${{ steps.resolve_env.outputs.target_env }}.dart" --dart-define-from-file="env/${{ steps.resolve_env.outputs.target_env }}.json"
+
+      - name: Upload web build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: practice-tracker-web-${{ steps.resolve_env.outputs.target_env }}
+          path: build/web
+          retention-days: 7
+
+  deploy_hosting:
+    name: Deploy to Firebase Hosting
+    needs: verify_and_build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Firebase service account secret
+        id: check_secret
+        shell: bash
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PRACTICE_TRACKER_28A25 }}
+        run: |
+          if [ -n "$FIREBASE_SA" ]; then
+            echo "has_secret=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_secret=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping Firebase Hosting deployment because secret FIREBASE_SERVICE_ACCOUNT_PRACTICE_TRACKER_28A25 is not configured. Generate it with 'firebase init hosting:github' or add a Google Cloud Service Account JSON key in GitHub Repository -> Settings -> Secrets and variables -> Actions."
+          fi
+
+      - name: Download web build artifact
+        if: steps.check_secret.outputs.has_secret == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: practice-tracker-web-${{ needs.verify_and_build.outputs.target_env }}
+          path: build/web
+
+      - name: Deploy to Firebase Hosting
+        if: steps.check_secret.outputs.has_secret == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PRACTICE_TRACKER_28A25 }}
+          channelId: ${{ needs.verify_and_build.outputs.target_env == 'dev' && 'dev-preview' || 'live' }}
+          projectId: practice-tracker-28a25
